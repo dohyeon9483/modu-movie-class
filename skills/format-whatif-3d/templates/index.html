@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>만약에 3D 도시 — 틀</title>
+<!--
+  «만약 ○○라면?» 세로 3D 쇼츠의 빈 틀 (1080×1920)
+
+  약속(편집실 · 정지컷 · 렌더 도구가 이것만 본다)
+    window.render(t)  t 초의 화면을 그린다. 같은 t 면 언제 불러도 같은 화면(앞 프레임에 기대지 않는다).
+    window.DURATION   전체 길이(초). 아래 DATA.shots 의 dur 합.
+    window.READY      첫 화면까지 그려지면 true.
+    window.TIMELINE   장면마다 시작 · 끝 · 가까이/멀리 · 자막 (점검표 · 소리 시각표용)
+    window.SFX        효과음 시각표 [{t, name}] — 소리를 만들 때 이 값을 그대로 쓴다(화면과 같은 값에서 나오게)
+
+  고치는 곳은 거의 DATA 하나다. 장면을 늘리면 shots 에 줄을 더한다.
+  three.js 는 버전을 고정한 CDN 주소에서 불러온다(인터넷 필요).
+  파일을 더블클릭해 열면 3D 가 안 뜰 수 있다 → 로컬 서버로 연다(SKILL.md 의 «열기» 참고).
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #101216; overflow: hidden;
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  #stage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0;
+    overflow: hidden; background: #cfd8e0; }
+  #gl { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; display: block; }
+  #note { position: absolute; left: 44px; top: 60px; padding: 10px 18px; border-radius: 10px;
+    background: rgba(10, 12, 16, .55); color: #fff; font-size: 28px; }
+  #assumed { position: absolute; right: 44px; top: 60px; padding: 10px 18px; border-radius: 10px;
+    background: rgba(255, 255, 255, .85); color: #222; font-size: 28px; font-weight: 700; display: none; }
+  #num { position: absolute; left: 0; right: 0; top: 300px; text-align: center; color: #fff; font-weight: 800;
+    font-size: 150px; text-shadow: 0 6px 30px rgba(0, 0, 0, .45); }
+  #src { position: absolute; left: 0; right: 0; top: 490px; text-align: center; color: rgba(255, 255, 255, .92);
+    font-size: 30px; text-shadow: 0 2px 10px rgba(0, 0, 0, .7); }
+  #cap { position: absolute; left: 70px; right: 70px; bottom: 470px; text-align: center; color: #fff;
+    font-weight: 800; font-size: 64px; line-height: 1.3; white-space: pre-line; word-break: keep-all;
+    text-shadow: 0 4px 18px rgba(0, 0, 0, .65), 0 0 3px rgba(0, 0, 0, .9); }
+  #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 80px;
+    text-align: center; color: #fff; font-size: 44px; line-height: 1.5; background: #22262e; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: rgba(0, 0, 0, .7); color: #fff; font: 14px sans-serif; }
+  #ui input { flex: 1; }
+  #ui button { font: inherit; padding: 4px 14px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl" width="1080" height="1920"></canvas>
+  <div id="note"></div>
+  <div id="assumed">가정</div>
+  <div id="num"></div>
+  <div id="src"></div>
+  <div id="cap"></div>
+  <div id="msg"></div>
+</div>
+<div id="ui"><button id="play">재생</button><input id="bar" type="range" min="0" step="0.01" value="0"><span id="tc">0.0s</span></div>
+
+<script type="module">
+// ======================================================================
+// DATA — 여기만 고치면 된다. 값은 전부 «예시»다. 실제 숫자는 facts.md 에 있는 것만.
+// ======================================================================
+const DATA = {
+  note: "가상 시뮬레이션 · 숫자가 없는 장면은 가정",
+  seed: 7,                       // 같은 seed 면 같은 도시
+  audio: "",                     // 미리보기용 소리 파일(예: "sound.m4a"). 비워 두면 소리 없음
+  city: {
+    blocks: 9,                   // 한 변의 블록 수(홀수 — 가운데 블록이 광장)
+    block: 14,                   // 블록 한 변(미터 느낌의 단위)
+    road: 5,                     // 도로 폭
+    floors: [2, 12],             // 건물 높이 범위(층)
+    sun: { elev: 14, azim: 235 },// 해 높이 · 방향(도). 낮을수록 그림자가 길다
+    fog: 0.0026,                 // 옅은 연무(멀수록 흐려짐)
+    sky: "#cfd8e0",
+  },
+  hero: { color: "#ffc23a" },    // 주인공 한 사람 — 눈에 띄는 색 하나
+  effect: { color: "#3b4252", ring: "#ffd36b" }, // 영향을 받은 곳의 색 · 퍼지는 고리 색
+  // 장면 목록: 결과가 커지는 순서(사람 하나 → 장소 → 동네 → 도시 → 가장 큰 결과), 가까이 · 멀리 번갈아
+  //   dur     장면 길이(초)
+  //   near    true = 사람 눈높이(가까이), false = 도시 위(멀리) — 점검표용 표시
+  //   cam     from → to 로 카메라가 움직이고 look 을 바라본다([x, 높이, z])
+  //   fov     화각(작을수록 망원)
+  //   reach   이 장면이 끝날 때 영향이 닿은 반지름(가운데 광장 기준). 앞 장면 값에서 이어서 커진다
+  //   caption 아래 자막, number · source 큰 숫자와 출처 줄(없으면 ""), assumed 숫자 없는 결과면 true
+  //   sfx     이 장면 안의 효과음 시각(장면 시작 기준 초)과 이름
+  shots: [
+    { dur: 3, near: true,  cam: { from: [5, 1.6, 9],     to: [3.6, 1.7, 6.5],   look: [0, 1.3, 0] }, fov: 42, reach: 2,
+      caption: "만약 ○○라면?\n(예시 조건 한 줄)", number: "", source: "", assumed: false, sfx: [{ at: 0.6, name: "사건" }] },
+    { dur: 3, near: false, cam: { from: [44, 58, 64],    to: [36, 49, 54],     look: [0, 0, 0] },   fov: 40, reach: 12,
+      caption: "결과 1 — 장소 하나 (예시)", number: "예시 00", source: "출처: ○○ (기준 연도) — facts.md", assumed: false, sfx: [{ at: 1.2, name: "숫자" }] },
+    { dur: 3, near: true,  cam: { from: [-16, 2.2, 17],  to: [-12, 2.4, 13],   look: [-3, 1, 2] },  fov: 44, reach: 30,
+      caption: "결과 2 — 동네 (예시)", number: "", source: "", assumed: true, sfx: [] },
+    { dur: 3, near: false, cam: { from: [74, 96, 104],   to: [64, 84, 92],     look: [0, 0, 0] },   fov: 40, reach: 60,
+      caption: "결과 3 — 도시 (예시)", number: "", source: "", assumed: true, sfx: [{ at: 0.4, name: "퍼짐" }] },
+    { dur: 3, near: true,  cam: { from: [3.6, 1.5, 6.8], to: [2.9, 1.6, 5.6],  look: [0, 1.1, 0] }, fov: 38, reach: 60,
+      caption: "주인공의 오늘 (예시)", number: "", source: "", assumed: true, sfx: [] },
+    { dur: 3.5, near: false, cam: { from: [110, 140, 155], to: [126, 168, 186], look: [0, 0, 0] },  fov: 40, reach: 400,
+      caption: "가장 큰 결과 (예시)\n또는 한 줄 질문", number: "", source: "", assumed: true, sfx: [{ at: 0.2, name: "정점" }] },
+  ],
+};
+
+// ======================================================================
+// 아래는 틀 코드 — 보통은 건드리지 않아도 된다
+// ======================================================================
+const THREE_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.170.0/three.module.min.js";
+const W = 1080, H = 1920, FPS = 30;
+const $ = (s) => document.querySelector(s);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = (k) => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const smooth = (a, b, v) => { const k = clamp((v - a) / (b - a)); return k * k * (3 - 2 * k); };
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+// 장면 시각표
+let acc = 0;
+const TL = DATA.shots.map((s, i) => { const o = { i, start: acc, end: acc + s.dur, near: s.near, caption: s.caption }; acc += s.dur; return o; });
+window.DURATION = +acc.toFixed(3);
+window.TIMELINE = TL;
+window.SFX = DATA.shots.flatMap((s, i) => (s.sfx || []).map((e) => ({ t: +(TL[i].start + e.at).toFixed(3), name: e.name })));
+window.READY = false;
+
+// 화면 맞추기(창 크기에 맞게 줄이기만 — 자동화 도구는 1080×1920 창으로 연다)
+const auto = navigator.webdriver || new URLSearchParams(location.search).has("still");
+function fit() {
+  const uiH = auto ? 0 : 44;
+  const k = Math.min(innerWidth / W, (innerHeight - uiH) / H, 1);
+  $("#stage").style.transform = `scale(${k})`;
+}
+addEventListener("resize", fit); fit();
+if (auto) $("#ui").style.display = "none";
+$("#note").textContent = DATA.note;
+
+function shotAt(t) {
+  t = clamp(t, 0, window.DURATION - 1e-4);
+  let i = TL.findIndex((s) => t < s.end); if (i < 0) i = TL.length - 1;
+  return { i, s: DATA.shots[i], k: (t - TL[i].start) / DATA.shots[i].dur, local: t - TL[i].start };
+}
+// 영향 반지름: 앞 장면 끝 값 → 이 장면 값(장면 앞쪽 70% 동안 커짐)
+function reachAt(t) {
+  const { i, k } = shotAt(t);
+  const prev = i ? DATA.shots[i - 1].reach : 0;
+  return lerp(prev, DATA.shots[i].reach, ease(clamp(k / 0.7)));
+}
+
+let THREE;
+try { THREE = await import(THREE_URL); }
+catch (e) {
+  const m = $("#msg"); m.style.display = "flex";
+  m.textContent = "3D 라이브러리(three.js)를 불러오지 못했습니다. 인터넷 연결을 확인하고, 파일을 직접 열었다면 로컬 서버로 열어 주세요.";
+  window.render = () => {}; window.READY = true;
+  throw e;
+}
+
+// ---------- 렌더러 · 장면 · 빛 ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $("#gl"), antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(DATA.city.sky);
+scene.fog = new THREE.FogExp2(DATA.city.sky, DATA.city.fog);
+const camera = new THREE.PerspectiveCamera(40, W / H, 0.1, 3000);
+
+scene.add(new THREE.HemisphereLight("#e4ecf4", "#7a6d5e", 1.0));
+const sun = new THREE.DirectionalLight("#ffd8a8", 2.6);   // 낮고 따뜻한 해 → 긴 그림자
+{
+  const e = THREE.MathUtils.degToRad(DATA.city.sun.elev), a = THREE.MathUtils.degToRad(DATA.city.sun.azim), r = 220;
+  sun.position.set(Math.cos(e) * Math.cos(a) * r, Math.sin(e) * r, Math.cos(e) * Math.sin(a) * r);
+}
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 600 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+scene.add(sun);
+
+// ---------- 옅은 무늬(단색 면 피하기) — 캔버스로 만드는 바닥 무늬 ----------
+function tex(base, kind, repeat, seed) {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d"), r = rng(seed);
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {             // 잡티(아주 옅게)
+    const v = r() < .5 ? 0 : 255; g.fillStyle = `rgba(${v},${v},${v},${0.03 + r() * 0.035})`;
+    g.fillRect(r() * 256, r() * 256, 1 + r() * 2, 1 + r() * 2);
+  }
+  g.strokeStyle = "rgba(0,0,0,.09)"; g.lineWidth = 2;
+  if (kind === "tile") { for (let p = 0; p <= 256; p += 32) { g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 256); g.moveTo(0, p); g.lineTo(256, p); g.stroke(); } }
+  if (kind === "plaza") { for (let p = 0; p <= 256; p += 64) { g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 256); g.moveTo(0, p); g.lineTo(256, p); g.stroke(); } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+
+// ---------- 도시: 바닥 · 도로 격자 · 블록 · 건물 ----------
+const C = DATA.city, R = rng(DATA.seed);
+const pitch = C.block + C.road, half = (C.blocks * pitch) / 2, mid = (C.blocks - 1) / 2;
+// 가운데 블록(광장)의 가운데가 원점(0, 0). 블록 bx 의 가운데 = (bx - mid) × pitch, 도로는 블록 사이
+const roadAt = (r) => (r - mid - 0.5) * pitch;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(half * 6, half * 6),
+  new THREE.MeshStandardMaterial({ map: tex("#5d6169", "asphalt", 60, 1), roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// 도로 가운데 점선(도로 격자가 읽히게)
+{
+  const lines = [], g = new THREE.PlaneGeometry(2.2, 0.22); g.rotateX(-Math.PI / 2);
+  for (let r = 0; r <= C.blocks; r++) {
+    const p = roadAt(r);
+    for (let s = -half; s < half; s += 6) { lines.push([s, p, 0]); lines.push([p, s, 1]); }
+  }
+  const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: "#e9e4d6", transparent: true, opacity: 0.55 }), lines.length);
+  const o = new THREE.Object3D();
+  lines.forEach(([a, b, rot], i) => { o.position.set(a, 0.03, b); o.rotation.set(0, rot ? Math.PI / 2 : 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+  scene.add(m);
+}
+
+const lots = [];               // 건물 자리
+const blockGeo = new THREE.BoxGeometry(1, 1, 1); blockGeo.translate(0, 0.5, 0);
+const walkMat = new THREE.MeshStandardMaterial({ map: tex("#a7a39a", "tile", 3, 2), roughness: 0.9 });
+const plazaMat = new THREE.MeshStandardMaterial({ map: tex("#c3bba9", "plaza", 6, 3), roughness: 0.85 });
+const walks = new THREE.InstancedMesh(blockGeo, walkMat, C.blocks * C.blocks);
+walks.receiveShadow = true;
+{
+  const o = new THREE.Object3D(); let n = 0;
+  for (let bx = 0; bx < C.blocks; bx++) for (let bz = 0; bz < C.blocks; bz++) {
+    const x = (bx - mid) * pitch, z = (bz - mid) * pitch;   // 블록 가운데
+    if (bx === mid && bz === mid) {                       // 가운데 광장(주인공 자리)
+      const p = new THREE.Mesh(new THREE.BoxGeometry(C.block, 0.16, C.block), plazaMat);
+      p.position.set(x, 0.08, z); p.receiveShadow = true; scene.add(p); continue;
+    }
+    o.position.set(x, 0, z); o.scale.set(C.block, 0.16, C.block); o.updateMatrix(); walks.setMatrixAt(n++, o.matrix);
+    const q = C.block / 2 - 0.9;                          // 한 블록에 건물 넷
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      if (R() < 0.12) continue;                           // 빈 땅도 조금
+      lots.push({ x: x + dx * q / 2, z: z + dz * q / 2, w: q * (0.75 + R() * 0.2), d: q * (0.75 + R() * 0.2),
+        h: (C.floors[0] + Math.pow(R(), 2.2) * (C.floors[1] - C.floors[0])) * 3.1, tone: R(), roof: R() });
+    }
+  }
+  walks.count = n;
+}
+scene.add(walks);
+// 중심과의 거리(광장 가운데가 0) — 가운데 블록 좌표
+const CX = 0, CZ = 0;
+
+// 건물: InstancedMesh 하나(건물마다 색을 조금씩 다르게)
+const bMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.82, metalness: 0.02 });
+const bMesh = new THREE.InstancedMesh(blockGeo, bMat, lots.length);
+bMesh.castShadow = bMesh.receiveShadow = true;
+const roofGeo = new THREE.BoxGeometry(1, 1, 1); roofGeo.translate(0, 0.5, 0);
+const roofMesh = new THREE.InstancedMesh(roofGeo, new THREE.MeshStandardMaterial({ color: "#8d949e", roughness: 0.7 }), lots.length);
+roofMesh.castShadow = true;
+const baseCol = lots.map((l) => new THREE.Color().setHSL(0.07 + l.tone * 0.09, 0.12 + l.tone * 0.1, 0.62 + l.tone * 0.2));
+{
+  const o = new THREE.Object3D(); let r = 0;
+  lots.forEach((l, i) => {
+    o.position.set(l.x, 0.16, l.z); o.scale.set(l.w, l.h, l.d); o.updateMatrix(); bMesh.setMatrixAt(i, o.matrix);
+    bMesh.setColorAt(i, baseCol[i]);
+    if (l.roof > 0.35) {                                  // 옥상 설비(위에서 봐도 똑같지 않게)
+      o.position.set(l.x + (l.roof - .5) * l.w * .4, 0.16 + l.h, l.z - (l.roof - .5) * l.d * .3);
+      o.scale.set(l.w * (0.2 + l.roof * 0.2), 1.2 + l.roof * 1.5, l.d * 0.25); o.updateMatrix(); roofMesh.setMatrixAt(r++, o.matrix);
+    }
+  });
+  roofMesh.count = r;
+}
+scene.add(bMesh, roofMesh);
+const lotDist = lots.map((l) => Math.hypot(l.x - CX, l.z - CZ));
+
+// 퍼지는 고리(영향 범위)
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 96),
+  new THREE.MeshBasicMaterial({ color: DATA.effect.ring, transparent: true, opacity: 0.8, side: THREE.DoubleSide, fog: false }));
+ring.rotation.x = -Math.PI / 2; ring.position.set(CX, 0.25, CZ); scene.add(ring);
+
+// ---------- 주인공(알아보게 하는 부분: 눈 두 개) ----------
+const hero = new THREE.Group();
+{
+  const col = new THREE.MeshStandardMaterial({ color: DATA.hero.color, roughness: 0.6 });
+  const skin = new THREE.MeshStandardMaterial({ color: "#f1d2b6", roughness: 0.7 });
+  const dark = new THREE.MeshStandardMaterial({ color: "#20232a", roughness: 0.5 });
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.7, 6, 16), col); body.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 24, 16), skin); head.position.y = 1.52;
+  const eyeG = new THREE.SphereGeometry(0.03, 10, 8);
+  const e1 = new THREE.Mesh(eyeG, dark), e2 = new THREE.Mesh(eyeG, dark);
+  e1.position.set(-0.07, 1.55, 0.18); e2.position.set(0.07, 1.55, 0.18);
+  const legG = new THREE.CapsuleGeometry(0.08, 0.45, 4, 8);
+  const l1 = new THREE.Mesh(legG, dark), l2 = new THREE.Mesh(legG, dark); l1.position.set(-0.1, 0.3, 0); l2.position.set(0.1, 0.3, 0);
+  [body, head, l1, l2].forEach((m) => (m.castShadow = true));
+  hero.add(body, head, e1, e2, l1, l2);
+}
+hero.position.set(CX, 0.16, CZ); hero.rotation.y = 0.5; scene.add(hero);
+
+// ---------- 차(알아보게 하는 부분: 바퀴 넷 · 유리) — 위치는 미리 계산해 둔다 ----------
+const CARS = 70, frames = Math.ceil(window.DURATION * FPS) + 2;
+const cars = [];
+for (let i = 0; i < CARS; i++) {
+  const axis = R() < 0.5 ? 0 : 1, lane = Math.floor(R() * (C.blocks + 1)), dir = R() < 0.5 ? 1 : -1;
+  const across = roadAt(lane) + dir * C.road * 0.22;
+  cars.push({ axis, dir, across, start: -half + R() * half * 2, speed: 6 + R() * 5, col: new THREE.Color().setHSL(R(), 0.35, 0.45 + R() * 0.2) });
+}
+// 영향이 닿으면 멈춘다 — 앞 프레임 값에 기대지 않도록 시각표 전체를 처음에 한 번 계산
+const carPos = cars.map((c) => {
+  const out = new Float32Array(frames); let p = c.start, stopped = false;
+  for (let f = 0; f < frames; f++) {
+    const t = f / FPS, x = c.axis ? c.across : p, z = c.axis ? p : c.across;
+    if (!stopped && Math.hypot(x - CX, z - CZ) < reachAt(t)) stopped = true;
+    out[f] = p; if (!stopped) { p += c.dir * c.speed / FPS; if (p > half) p -= half * 2; if (p < -half) p += half * 2; }
+  }
+  return out;
+});
+const carBody = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.7, 4.2), new THREE.MeshStandardMaterial({ roughness: 0.45 }), CARS);
+const carTop = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 0.6, 2.2), new THREE.MeshStandardMaterial({ color: "#2b3440", roughness: 0.15, metalness: 0.3 }), CARS);
+const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 14); wheelG.rotateZ(Math.PI / 2);
+const wheels = new THREE.InstancedMesh(wheelG, new THREE.MeshStandardMaterial({ color: "#1b1d21", roughness: 0.8 }), CARS * 4);
+[carBody, carTop, wheels].forEach((m) => { m.castShadow = true; scene.add(m); });
+cars.forEach((c, i) => carBody.setColorAt(i, c.col));
+
+const tmp = new THREE.Object3D(), tint = new THREE.Color(DATA.effect.color), work = new THREE.Color();
+function placeCars(t) {
+  const f = clamp(t * FPS, 0, frames - 1.001), f0 = Math.floor(f), k = f - f0;
+  cars.forEach((c, i) => {
+    let a = carPos[i][f0], b = carPos[i][f0 + 1]; if (Math.abs(b - a) > half) b = a;   // 돌아 나온 프레임은 끊어서
+    const p = lerp(a, b, k), x = c.axis ? c.across : p, z = c.axis ? p : c.across, yaw = c.axis ? (c.dir > 0 ? 0 : Math.PI) : (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+    tmp.position.set(x, 0.75, z); tmp.rotation.set(0, yaw, 0); tmp.scale.set(1, 1, 1); tmp.updateMatrix(); carBody.setMatrixAt(i, tmp.matrix);
+    tmp.position.set(x, 1.4, z); tmp.updateMatrix(); carTop.setMatrixAt(i, tmp.matrix);
+    const s = Math.sin(yaw), co = Math.cos(yaw);
+    [[-0.95, 1.35], [0.95, 1.35], [-0.95, -1.35], [0.95, -1.35]].forEach(([dx, dz], j) => {
+      tmp.position.set(x + dx * co + dz * s, 0.38, z - dx * s + dz * co); tmp.rotation.set(0, yaw, 0); tmp.updateMatrix(); wheels.setMatrixAt(i * 4 + j, tmp.matrix);
+    });
+  });
+  carBody.instanceMatrix.needsUpdate = carTop.instanceMatrix.needsUpdate = wheels.instanceMatrix.needsUpdate = true;
+}
+
+function paintReach(r) {
+  lots.forEach((l, i) => { work.copy(baseCol[i]).lerp(tint, 0.85 * (1 - smooth(r - 8, r, lotDist[i]))); bMesh.setColorAt(i, work); });
+  bMesh.instanceColor.needsUpdate = true;
+  ring.scale.setScalar(Math.max(r, 0.01)); ring.material.opacity = r > 1 && r < half * 1.3 ? 0.8 : 0;
+}
+
+// ---------- render(t) ----------
+const V = (a) => new THREE.Vector3(...a);
+function render(t) {
+  const { i, s, k, local } = shotAt(t), e = ease(clamp(k));
+  camera.fov = s.fov || 40; camera.updateProjectionMatrix();
+  camera.position.copy(V(s.cam.from).lerp(V(s.cam.to), e));
+  camera.lookAt(V(s.cam.look));
+  hero.position.y = 0.16 + Math.abs(Math.sin(t * 3)) * 0.02;   // 숨 쉬듯 아주 조금
+  paintReach(reachAt(t)); placeCars(t);
+  renderer.render(scene, camera);
+  // 글자 — 장면 시작 0.25초 동안 나타남
+  const a = smooth(0, 0.25, local);
+  $("#cap").textContent = s.caption || ""; $("#cap").style.opacity = a;
+  $("#num").textContent = s.number || ""; $("#num").style.opacity = a;
+  $("#src").textContent = s.source || ""; $("#src").style.opacity = a;
+  $("#assumed").style.display = s.assumed ? "block" : "none";
+}
+window.render = render;
+
+// ---------- 미리보기 재생(자동화 도구로 열면 숨겨짐) ----------
+const bar = $("#bar"), tc = $("#tc"), audio = DATA.audio ? new Audio(DATA.audio) : null;
+bar.max = window.DURATION;
+let playing = false, t0 = 0, cur = 0;
+function frame(now) {
+  if (playing) { cur = (now - t0) / 1000; if (cur >= window.DURATION) { cur = 0; t0 = now; if (audio) audio.currentTime = 0; } }
+  render(cur); bar.value = cur; tc.textContent = cur.toFixed(1) + "s";
+  if (playing) requestAnimationFrame(frame);
+}
+function toggle() {
+  playing = !playing; $("#play").textContent = playing ? "멈춤" : "재생";
+  if (playing) { t0 = performance.now() - cur * 1000; if (audio) { audio.currentTime = cur; audio.play().catch(() => {}); } requestAnimationFrame(frame); }
+  else if (audio) audio.pause();
+}
+$("#play").onclick = toggle;
+addEventListener("keydown", (e) => { if (e.code === "Space") { e.preventDefault(); toggle(); } });
+bar.oninput = () => { cur = +bar.value; t0 = performance.now() - cur * 1000; if (audio) audio.currentTime = cur; if (!playing) frame(performance.now()); };
+
+render(0);
+requestAnimationFrame(() => { window.READY = true; });
+</script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>제품 광고 — 틀</title>
+<!--
+  제품 사진 + 곡 박자로 만드는 세로 제품 광고(15~20초)의 빈 틀 (1080×1920)
+  흐름: 이름 → 이름 뜻 → 특징 → 종류(한 박에 하나) → 끝 화면(가상 제품이면 고지)
+
+  약속(편집실 · 정지컷 · 렌더 도구가 이것만 본다)
+    window.render(t)  t 초의 화면. 같은 t 면 언제 불러도 같은 화면(앞 프레임에 기대지 않는다).
+    window.DURATION   첫 박 + 장면 박 수 합 × 한 박 길이.
+    window.READY      사진을 불러오면 true.
+    window.AUDIT      «정신없음» 점검표: 컷 · 번쩍임 · 바탕색 바뀜 · 글자 크기 단계 · 문구 경고(콘솔에도 표로).
+    window.BEATS      장면 경계 · 종류가 켜지는 박 · 번쩍임 시각 — 효과음을 같은 값에 맞출 때 쓴다.
+
+  고치는 곳은 거의 DATA 하나다. 사진 · 곡은 사용자가 넣는다(이 틀에는 없다).
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #08090c; overflow: hidden; }
+  #view { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: rgba(0, 0, 0, .7); color: #fff; font: 14px sans-serif; }
+  #ui input { flex: 1; }
+  #ui button { font: inherit; padding: 4px 14px; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1080" height="1920"></canvas>
+<div id="ui"><button id="play">재생</button><input id="bar" type="range" min="0" step="0.01" value="0"><span id="tc">0.0s</span></div>
+
+<script>
+// ======================================================================
+// DATA — 여기만 고치면 된다. 글자는 전부 «예시»다. 효능 · 성분 수치는 쓰지 않는다.
+// ======================================================================
+const DATA = {
+  bpm: 120,                 // beats.md 에서 잰 값(소수까지 그대로)
+  firstBeat: 0.25,          // 곡(cut.mp3) 안에서 첫 박의 시각(초)
+  music: "",                // 미리보기용 곡 경로(예: "../../assets/music/cut.mp3"). 렌더 때 소리는 렌더 도구가 붙인다
+  virtual: true,            // 가상 제품이면 true → 끝 화면에 고지
+  notice: "교육용 예시로 만든 가상 제품입니다",
+  font: '"Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif',
+  bg: "#0d0f14",            // 바탕색 하나(박마다 바꾸지 않는다). 사진을 잘라 쓰면 사진 바탕 화소 값과 같게
+  accent: "#9fdcff",        // 빛 · 선 색 하나(바탕과의 관계로 정한다)
+  type: { xl: 168, l: 104, m: 60, s: 36 },   // 글자 크기 단계 — 이 넷 안에서만 쓴다
+  product: { name: "예시 제품", tagline: "한 줄 문구 (예시)", photo: "" },  // photo 를 비우면 단색 사각형 자리
+  meaning: { word: "이름의 뜻 (예시)", part: "뜻이 되는 부분" },
+  feature: { big: "EXAMPLE", small: "특징 한 마디 (예시)" },
+  kinds: [
+    { name: "예시 종류 가", color: "#ffb36b", photo: "" },
+    { name: "예시 종류 나", color: "#8fe3b0", photo: "" },
+    { name: "예시 종류 다", color: "#c7a6ff", photo: "" },
+  ],
+  kindStep: 1,              // 종류 사이 박 수(1 = 한 박에 하나). 거의 동시에 켜지면 소개가 아니라 나열이다
+  cta: "구매 안내 (예시)",
+  flashBeats: [24],         // 화면 전체가 옅게 번쩍이는 박 번호(한두 곳 — 드롭 · 정점에만)
+  // 장면: 박 수로 길이를 정한다(경계가 박 위에 온다). 순서를 바꾸거나 빼도 된다
+  scenes: [
+    { type: "name", beats: 8 },
+    { type: "meaning", beats: 8 },
+    { type: "feature", beats: 6 },
+    { type: "kinds", beats: 8 },
+    { type: "end", beats: 8 },
+  ],
+};
+
+// ======================================================================
+// 아래는 틀 코드 — 보통은 건드리지 않아도 된다
+// ======================================================================
+const W = 1080, H = 1920, SPB = 60 / DATA.bpm;
+const view = document.getElementById("view"), X = view.getContext("2d");
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeOut = (k) => 1 - Math.pow(1 - k, 3);
+const easeIn = (k) => k * k * k;
+const beatT = (b) => DATA.firstBeat + b * SPB;               // 박 번호 → 시각
+window.READY = false;
+
+// 장면 시각표 — 첫 장면은 0초부터, 경계는 모두 박 위
+const SC = []; { let b = 0; DATA.scenes.forEach((s, i) => { SC.push({ ...s, i, b0: b, b1: b + s.beats, t0: i ? beatT(b) : 0, t1: beatT(b + s.beats) }); b += s.beats; }); }
+window.DURATION = +SC[SC.length - 1].t1.toFixed(3);
+
+// 박에 «도착»: 박 직전 len 초 동안 가속해 박에서 1 이 되고, 도착 순간 살짝 튄다
+function arrive(t, b, len = 0.35) { const tb = beatT(b); return { p: easeIn(clamp((t - (tb - len)) / len)), pop: t >= tb ? Math.exp(-(t - tb) * 12) : 0 }; }
+// 장면 안 박 번호(소수)
+const localBeat = (t, s) => (t - beatT(s.b0)) / SPB;
+
+// ---------- 사진(없으면 단색 사각형 자리) ----------
+const IMG = {};
+function loadImg(src) { return new Promise((res) => { if (!src) return res(null); const im = new Image(); im.onload = () => res(im); im.onerror = () => { console.warn("사진을 못 불러옴:", src); res(null); }; im.src = src; }); }
+function photo(src, cx, cy, w, h, tint) {
+  const im = IMG[src];
+  if (im) { const k = Math.min(w / im.width, h / im.height); X.drawImage(im, cx - im.width * k / 2, cy - im.height * k / 2, im.width * k, im.height * k); return; }
+  X.save(); X.fillStyle = tint || "#2a2f3a"; roundRect(cx - w / 2, cy - h / 2, w, h, 36); X.fill();
+  X.globalAlpha = 0.55; text("제품 사진 자리", cx, cy, "s", "#ffffff", 500); X.restore();
+}
+function roundRect(x, y, w, h, r) { X.beginPath(); X.moveTo(x + r, y); X.arcTo(x + w, y, x + w, y + h, r); X.arcTo(x + w, y + h, x, y + h, r); X.arcTo(x, y + h, x, y, r); X.arcTo(x, y, x + w, y, r); X.closePath(); }
+
+// ---------- 글자(크기는 DATA.type 단계로만) ----------
+const USED = new Set();
+function text(str, x, y, size, color, weight = 800, align = "center") {
+  USED.add(size); X.font = `${weight} ${DATA.type[size]}px ${DATA.font}`; X.textAlign = align; X.textBaseline = "middle"; X.fillStyle = color; X.fillText(str, x, y);
+}
+// 둥근 빛(물건 가운데에서 사방으로 옅어짐 — 네모 빛은 좌우에 선이 생긴다)
+function glow(cx, cy, r, a, color = DATA.accent) {
+  const g = X.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, hexA(color, a)); g.addColorStop(1, hexA(color, 0));
+  X.fillStyle = g; X.fillRect(cx - r, cy - r, r * 2, r * 2);
+}
+function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
+// 빛나는 선 세 겹: 넓고 옅은 빛 + 또렷한 선 + 가는 밝은 심지(명암 · 입체 흉내 없이)
+function glowLine(path, k, bright = 1) {
+  const pts = sub(path, k); if (pts.length < 2) return;
+  for (const [w, a, c] of [[26, 0.12 * bright, DATA.accent], [7, 0.9, DATA.accent], [2.2, 0.95 * bright, "#ffffff"]]) {
+    X.beginPath(); X.moveTo(...pts[0]); pts.slice(1).forEach((p) => X.lineTo(...p));
+    X.lineWidth = w; X.lineCap = X.lineJoin = "round"; X.strokeStyle = hexA(c, a); X.stroke();
+  }
+}
+function sub(path, k) {   // 선의 앞쪽 k 비율만
+  const L = []; let tot = 0; for (let i = 1; i < path.length; i++) { const d = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]); L.push(d); tot += d; }
+  let rest = tot * clamp(k); const out = [path[0]];
+  for (let i = 1; i < path.length && rest > 0; i++) { const f = Math.min(1, rest / L[i - 1]); out.push([lerp(path[i - 1][0], path[i][0], f), lerp(path[i - 1][1], path[i][1], f)]); rest -= L[i - 1]; }
+  return out;
+}
+function pointOn(path, k) { const p = sub(path, k); return p[p.length - 1]; }
+
+// ======================================================================
+// 장면
+// ======================================================================
+const P = DATA.product;
+const S = {
+  // 1. 이름: 사진 가운데, 천천히 다가가기 · 둥근 빛 · 이름은 2박에 도착 · 무늬를 따라 지나가는 빛
+  name(t, s) {
+    const lb = localBeat(t, s), push = 1 + 0.05 * clamp(lb / s.beats);
+    glow(540, 860, 620, 0.22 + 0.08 * arrive(t, s.b0).pop);
+    X.save(); X.translate(540, 860); X.scale(push, push); X.translate(-540, -860); photo(P.photo, 540, 860, 520, 900); X.restore();
+    // 지나가는 빛(사진 위에만)
+    const k = clamp((lb - 4) / 2); if (k > 0 && k < 1) { X.save(); roundRect(280, 410, 520, 900, 36); X.clip(); X.globalCompositeOperation = "lighter";
+      const x = lerp(140, 940, k), g = X.createLinearGradient(x - 120, 0, x + 120, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,.28)"); g.addColorStop(1, "rgba(255,255,255,0)");
+      X.fillStyle = g; X.fillRect(0, 0, W, H); X.restore(); }
+    const a = arrive(t, s.b0 + 2); X.globalAlpha = a.p; text(P.name, 540, lerp(1560, 1480, a.p) - a.pop * 10, "xl", "#ffffff"); X.globalAlpha = 1;
+  },
+  // 2. 이름 뜻: 빛나는 선 그림 → 뜻이 되는 부분에 이름표 · 그 부분만 밝아짐 → 신호가 그 길을 달림
+  meaning(t, s) {
+    const lb = localBeat(t, s);
+    const trunk = [[200, 980], [430, 980], [560, 900], [880, 900]];                    // 뜻이 되는 부분 = 긴 길(예시 모양)
+    const twigs = [[[200, 980], [130, 880]], [[200, 980], [120, 1060]], [[200, 980], [210, 1110]], [[880, 900], [950, 840]], [[880, 900], [960, 960]]];
+    const draw = easeOut(clamp(lb / 2));                                                  // 2박 동안 그려짐
+    twigs.forEach((p) => glowLine(p, draw, 0.7));
+    const on = arrive(t, s.b0 + 4).p;                                                     // 4박에 뜻이 되는 부분이 밝아짐
+    glowLine(trunk, draw, 0.7 + on * 0.6);
+    X.fillStyle = "#ffffff"; X.beginPath(); X.arc(200, 980, 16, 0, 7); X.fill(); glow(200, 980, 90, 0.35);
+    if (on > 0) {   // 이름표
+      X.globalAlpha = on; X.strokeStyle = hexA(DATA.accent, 0.8); X.lineWidth = 3; X.beginPath(); X.moveTo(700, 890); X.lineTo(700, 760); X.stroke();
+      text(DATA.meaning.part, 700, 720, "s", DATA.accent, 700); X.globalAlpha = 1;
+    }
+    const run = clamp((lb - 4) / 2);                                                      // 4박 → 6박: 신호가 달려 6박에 도착
+    if (run > 0 && run < 1) { const [x, y] = pointOn(trunk, easeIn(run)); glow(x, y, 70, 0.8, "#ffffff"); }
+    if (lb >= 6) glow(880, 900, 120, 0.5 * Math.exp(-(lb - 6) * 1.5), "#ffffff");
+    const a = arrive(t, s.b0 + 1); X.globalAlpha = a.p; text(DATA.meaning.word, 540, 520, "l", "#ffffff"); X.globalAlpha = 1;
+  },
+  // 3. 특징: 제품 뒤로 큰 외곽선 글자가 천천히, 아래에 가는 작은 글자 — 한 장면에 한 마디
+  feature(t, s) {
+    const lb = localBeat(t, s);
+    X.save(); X.font = `900 ${DATA.type.xl * 1.6}px ${DATA.font}`; USED.add("xl"); X.textAlign = "center"; X.textBaseline = "middle";
+    X.lineWidth = 3; X.strokeStyle = hexA("#ffffff", 0.35); X.strokeText(DATA.feature.big, lerp(620, 460, lb / s.beats), 860); X.restore();
+    glow(540, 900, 520, 0.18); photo(P.photo, 540, 900, 440, 760);
+    const a = arrive(t, s.b0 + 2); X.globalAlpha = a.p; text(DATA.feature.small, 540, 1450, "m", "#ffffff", 400); X.globalAlpha = 1;
+  },
+  // 4. 종류: 한 박에 하나, 이름은 같은 크기 · 같은 자리, 바탕은 그대로, 이름에서 선이 그 제품으로
+  kinds(t, s) {
+    const n = DATA.kinds.length, gap = 300, x0 = 540 - gap * (n - 1) / 2, cy = 1020;
+    const on = DATA.kinds.map((_, j) => arrive(t, s.b0 + 1 + j * DATA.kindStep, 0.25));
+    const cur = on.reduce((c, a, j) => (a.p >= 1 ? j : c), -1);
+    DATA.kinds.forEach((k, j) => { const x = x0 + j * gap; if (j === cur) glow(x, cy, 260, 0.35, k.color); photo(k.photo || P.photo, x, cy, 240, 420, hexA(k.color, 0.35)); });
+    if (cur >= 0) {
+      const k = DATA.kinds[cur], x = x0 + cur * gap, a = on[cur];
+      text(k.name, 540, 560 - a.pop * 8, "l", k.color);                                      // 같은 자리 · 같은 크기
+      const ln = easeOut(clamp((t - beatT(s.b0 + 1 + cur * DATA.kindStep)) / (SPB * 0.6)));
+      X.strokeStyle = hexA(k.color, 0.9); X.lineWidth = 4; X.beginPath(); X.moveTo(540, 630); X.lineTo(lerp(540, x, ln), lerp(630, cy - 230, ln)); X.stroke();
+    }
+    DATA.kinds.forEach((k, j) => { if (on[j].p >= 1) text(k.name, x0 + j * gap, cy + 280, "s", "#ffffff", 600); });   // 작은 이름표가 남아 요약이 된다
+  },
+  // 5. 끝 화면: 가운데에 이름 · 한 줄 · 종류 · 구매 안내 단추 · (가상이면) 고지
+  end(t, s) {
+    glow(540, 760, 520, 0.18); photo(P.photo, 540, 700, 320, 560);
+    const r = (b) => arrive(t, s.b0 + b).p;
+    X.globalAlpha = r(1); text(P.name, 540, 1110, "xl", "#ffffff");
+    X.globalAlpha = r(2); text(P.tagline, 540, 1255, "m", "#ffffff", 500);
+    X.globalAlpha = r(3); const n = DATA.kinds.length; DATA.kinds.forEach((k, j) => { const x = 540 + (j - (n - 1) / 2) * 260; X.fillStyle = k.color; X.beginPath(); X.arc(x - 108, 1350, 10, 0, 7); X.fill(); text(k.name, x + 6, 1350, "s", "#ffffff", 500); });
+    X.globalAlpha = r(4); X.fillStyle = "#ffffff"; roundRect(360, 1420, 360, 90, 45); X.fill(); text(DATA.cta, 540, 1465, "s", DATA.bg, 800);
+    if (DATA.virtual) { X.globalAlpha = r(1) * 0.85; text(DATA.notice, 540, 1590, "s", "#ffffff", 400); }
+    X.globalAlpha = 1;
+  },
+};
+
+// ======================================================================
+// render(t)
+// ======================================================================
+function render(t) {
+  t = clamp(t, 0, window.DURATION);
+  let s = SC.find((x) => t < x.t1) || SC[SC.length - 1];
+  X.globalAlpha = 1; X.globalCompositeOperation = "source-over";
+  X.fillStyle = DATA.bg; X.fillRect(0, 0, W, H);                       // 바탕은 처음부터 끝까지 하나
+  (S[s.type] || (() => {}))(t, s);
+  // 화면 전체 번쩍임 — 정해 둔 박에서만, 옅게
+  DATA.flashBeats.forEach((b) => { const d = t - beatT(b); if (d >= 0 && d < 0.4) { glow(540, 960, 1300, 0.22 * Math.exp(-d * 9), "#ffffff"); } });
+}
+window.render = render;
+
+// ======================================================================
+// «정신없음» 점검표 — 고치지 않고 수치만
+// ======================================================================
+function audit() {
+  const words = /(\d|%|mg|kcal|효능|효과|개선|치료|예방|회복|면역|성분|함유|피로)/;
+  const texts = [P.name, P.tagline, DATA.meaning.word, DATA.meaning.part, DATA.feature.big, DATA.feature.small, DATA.cta, ...DATA.kinds.map((k) => k.name)];
+  const warn = [];
+  let run = 0, maxRun = 0; SC.forEach((s) => { run = s.beats <= 1 ? run + 1 : 0; maxRun = Math.max(maxRun, run); });
+  if (maxRun >= 4) warn.push(`한 박짜리 장면이 ${maxRun}개 이어짐 — 컷이 너무 잦다`);
+  if (DATA.flashBeats.length > 2) warn.push(`화면 전체 번쩍임 ${DATA.flashBeats.length}번 — 한두 곳만`);
+  if (DATA.kindStep < 1) warn.push("종류가 한 박보다 촘촘하게 켜짐 — 나열처럼 보인다");
+  texts.forEach((x) => { if (words.test(x)) warn.push(`«${x}» — 효능 · 성분 수치로 읽힐 수 있음(숫자 · 효능 낱말)`); });
+  if (DATA.virtual && !DATA.notice) warn.push("가상 제품인데 고지 문구가 비어 있음");
+  return {
+    bpm: DATA.bpm, beat: +SPB.toFixed(4), firstBeat: DATA.firstBeat, duration: window.DURATION,
+    cuts: SC.map((s) => ({ scene: s.type, beat: s.b0, t: +s.t0.toFixed(3), beats: s.beats })),
+    flashes: DATA.flashBeats.map((b) => +beatT(b).toFixed(3)),
+    bgChanges: 0,                                    // 이 틀은 바탕색이 하나다(바꾸면 여기에 센다)
+    typeSteps: Object.keys(DATA.type).length, typeUsed: [...USED],
+    warnings: warn,
+  };
+}
+window.BEATS = {
+  scenes: SC.map((s) => ({ scene: s.type, t: +s.t0.toFixed(3) })),
+  kinds: (() => { const k = SC.find((s) => s.type === "kinds"); return k ? DATA.kinds.map((_, j) => +beatT(k.b0 + 1 + j * DATA.kindStep).toFixed(3)) : []; })(),
+  flashes: DATA.flashBeats.map((b) => +beatT(b).toFixed(3)),
+};
+
+// ---------- 화면 맞추기 · 미리보기 재생(자동화 도구로 열면 숨겨짐) ----------
+const auto = navigator.webdriver || new URLSearchParams(location.search).has("still");
+function fit() { const k = Math.min(innerWidth / W, (innerHeight - (auto ? 0 : 44)) / H, 1); view.style.transform = `scale(${k})`; }
+addEventListener("resize", fit); fit();
+if (auto) document.getElementById("ui").style.display = "none";
+const bar = document.getElementById("bar"), tc = document.getElementById("tc"), audio = DATA.music ? new Audio(DATA.music) : null;
+bar.max = window.DURATION;
+let playing = false, t0 = 0, cur = 0;
+function frame(now) {
+  if (playing) { cur = audio && !audio.paused ? audio.currentTime : (now - t0) / 1000; if (cur >= window.DURATION) { cur = 0; t0 = now; if (audio) audio.currentTime = 0; } }
+  render(cur); bar.value = cur; tc.textContent = cur.toFixed(2) + "s";
+  if (playing) requestAnimationFrame(frame);
+}
+function toggle() {
+  playing = !playing; document.getElementById("play").textContent = playing ? "멈춤" : "재생";
+  if (playing) { t0 = performance.now() - cur * 1000; if (audio) { audio.currentTime = cur; audio.play().catch(() => {}); } requestAnimationFrame(frame); } else if (audio) audio.pause();
+}
+document.getElementById("play").onclick = toggle;
+addEventListener("keydown", (e) => { if (e.code === "Space") { e.preventDefault(); toggle(); } });
+bar.oninput = () => { cur = +bar.value; t0 = performance.now() - cur * 1000; if (audio) audio.currentTime = cur; if (!playing) frame(performance.now()); };
+
+(async () => {
+  for (const src of [P.photo, ...DATA.kinds.map((k) => k.photo)]) if (src && !(src in IMG)) IMG[src] = await loadImg(src);
+  await document.fonts.ready;
+  for (let t = 0; t < window.DURATION; t += SPB) render(t);   // 쓰는 글자 크기를 모두 한 번 거쳐 점검표를 채운다
+  window.AUDIT = audit(); console.table(window.AUDIT.cuts); console.log("점검:", window.AUDIT);
+  render(0); window.READY = true;
+})();
+</script>
+</body>
+</html>

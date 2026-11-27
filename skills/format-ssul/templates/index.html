@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>썰 쇼츠 틀</title>
+<!--
+  썰 쇼츠 틀 (세로 1080×1920). 내용은 같은 폴더의 data.js 에서만 읽는다.
+  - window.render(t) : t 초의 화면을 그린다(같은 t 면 늘 같은 화면)
+  - window.DURATION  : 전체 길이(초) — 구절 길이의 합 + 끝에 머무는 시간
+  - window.READY     : 글꼴 준비가 끝나면 true
+  - 다른 데이터로 보기: index.html?data=다른파일.js
+  - 렌더 · 정지컷용 화면만: index.html?render (편집실 안 · 자동 브라우저에서는 저절로)
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css?family=Noto+Sans+KR:400,700,900&display=swap" rel="stylesheet">
+<style>
+html,body{height:100%}
+body{margin:0;background:#101012;color:#ddd;font:14px/1.4 sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box}
+canvas{height:calc(100vh - 110px);aspect-ratio:9/16;background:#17191d;box-shadow:0 0 0 1px #333}
+.bar{display:flex;gap:10px;align-items:center;width:min(520px,94vw)} input{flex:1} button{padding:6px 14px;font:inherit}
+.note{opacity:.65;font-size:12px;max-width:94vw;text-align:center}
+body.render{padding:0;display:block;background:#000} body.render .bar,body.render .note{display:none} body.render canvas{height:auto;width:1080px;box-shadow:none;display:block}
+</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div class="bar"><button id="pp">▶ 재생</button><input id="sc" type="range" min="0" max="1" step="0.01" value="0"><span id="tt">0.00</span></div>
+<div class="note" id="note">data.js 를 불러오는 중…</div>
+<script>
+// ───────── 공통: 데이터 파일 불러오기 ─────────
+const Q = new URLSearchParams(location.search);
+const RENDER = Q.has('render') || navigator.webdriver || window.parent !== window;
+if (RENDER) document.body.classList.add('render');
+const dataFile = (n => (n && /^[\w\-.가-힣]+\.js$/.test(n) && !n.includes('..')) ? n : 'data.js')(Q.get('data'));
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' 을(를) 찾지 못함')); document.head.appendChild(s); }); }
+
+const c = document.getElementById('c'), x = c.getContext('2d'), W = 1080, H = 1920;
+const FONT = '"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+const INK = '#15171a', PAPER = '#fbfaf5', MID = '#8b8f96', GRAY = '#c9c7bf', WHITE = '#ffffff';
+let D, P = [], T0 = [], DUR = 1, BEAT = .5, COL;
+
+// ───────── 작은 도우미 ─────────
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), seg = (t, a, b) => clamp((t - a) / (b - a)), lerp = (a, b, k) => a + (b - a) * k;
+const eio = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+const hash = n => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const arr = (u, t0, d = .2) => Math.pow(seg(u, t0 - d, t0), 2);                       // t0 에 «도착»(가속하며 끝남)
+const bump = (u, t0, amt = .08) => u >= t0 ? 1 + amt * Math.exp(-(u - t0) * 12) : 1;   // t0 에 살짝 튀었다 가라앉음
+function txt(s, X, Y, size, { w = 800, col = INK, a = 1, align = 'center', base = 'middle', rot = 0 } = {}) {
+  if (a <= 0 || s === '' || s == null) return; x.save(); x.globalAlpha *= a; x.translate(X, Y); x.rotate(rot); x.font = `${w} ${size}px ${FONT}`;
+  x.textAlign = align; x.textBaseline = base; x.fillStyle = col; x.fillText(String(s), 0, 0); x.restore(); }
+function tw(s, size, w = 800) { x.save(); x.font = `${w} ${size}px ${FONT}`; const v = x.measureText(String(s)).width; x.restore(); return v; }
+const fit = (s, maxW, max, w = 800) => Math.min(max, max * maxW / Math.max(1, tw(s, max, w)));    // 폭에 맞춘 크기(최대 max)
+const rr = (X, Y, w, h, r, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w, h, r); x.fill(); };
+function wrap(s, size, maxW, w = 800) {     // 띄어쓰기에서 줄을 나눈다. 낱말 하나가 너무 길면 글자 단위로
+  const out = []; let line = '';
+  for (const word of String(s).split(' ')) { const cand = line ? line + ' ' + word : word;
+    if (tw(cand, size, w) <= maxW || !line) line = cand; else { out.push(line); line = word; }
+    while (tw(line, size, w) > maxW && line.length > 1) { let k = line.length - 1; while (k > 1 && tw(line.slice(0, k), size, w) > maxW) k--; out.push(line.slice(0, k)); line = line.slice(k); } }
+  if (line) out.push(line); return out; }
+// {강조} 표시가 섞인 문장 → 줄마다 [{s, em}] 조각
+function emLines(s, size, maxW, w = 800) {
+  const words = []; let cur = [], em = false;
+  for (const ch of String(s)) { if (ch === '{') { em = true; continue; } if (ch === '}') { em = false; continue; } if (ch === ' ') { if (cur.length) words.push(cur); cur = []; } else cur.push({ ch, em }); }
+  if (cur.length) words.push(cur);
+  const runs = wd => { const r = []; for (const q of wd) { if (r.length && r[r.length - 1].em === q.em) r[r.length - 1].s += q.ch; else r.push({ s: q.ch, em: q.em }); } return r; };
+  const ww = wd => runs(wd).reduce((a, r) => a + tw(r.s, size, w), 0), sp = tw(' ', size, w);
+  const lines = []; let line = [], lw = 0;
+  for (const wd of words) { const k = ww(wd); if (line.length && lw + sp + k > maxW) { lines.push(line); line = []; lw = 0; } lw += (line.length ? sp : 0) + k; line.push(wd); }
+  if (line.length) lines.push(line);
+  return lines.map(l => { const rs = []; l.forEach((wd, i) => { if (i) rs.push({ s: ' ', em: false }); rs.push(...runs(wd)); }); return rs; }); }
+function drawEm(lines, X, Y, size, lh, { w = 800, col, emCol, a = 1 }) {
+  lines.forEach((rs, i) => { const tot = rs.reduce((q, r) => q + tw(r.s, size, w), 0); let x0 = X - tot / 2;
+    for (const r of rs) { txt(r.s, x0, Y + i * lh, size, { w, col: r.em ? emCol : col, align: 'left', a }); x0 += tw(r.s, size, w); } }); }
+const plain = s => String(s || '').replace(/[{}]/g, '');
+const syll = s => (plain(s).match(/[가-힣A-Za-z0-9]/g) || []).length;
+
+// ───────── 증거물 (책상 위에 놓인 종이 · 메시지 · 달력 …) ─────────
+function paper(X, Y, w, h, s, draw, { rot = 0, col = PAPER, r = 20 } = {}) {
+  x.save(); x.translate(X + w / 2, Y + h / 2); x.rotate(rot); x.scale(s, s); x.translate(-w / 2, -h / 2);
+  x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 40; x.shadowOffsetY = 18; rr(0, 0, w, h, r, col); x.restore();
+  x.save(); x.beginPath(); x.roundRect(0, 0, w, h, r); x.clip(); draw(); x.restore(); x.restore(); }
+const hl = (X, Y, w, h, k, col) => { if (k <= 0) return; x.save(); x.globalAlpha = .6; x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w * k, h, 8); x.fill(); x.restore(); };
+function ring(cx, cy, rx, ry, k, col) { if (k <= 0) return; x.save(); x.translate(cx, cy); x.rotate(-.08); x.strokeStyle = col; x.lineWidth = 10; x.lineCap = 'round'; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, -1.2, -1.2 + Math.PI * 2.1 * k); x.stroke(); x.restore(); }
+function stamp(s, X, Y, size, col, u, t0, rot = -.1) {
+  if (u < t0 || !s) return; const sc = 1 + .6 * Math.exp(-(u - t0) * 16), w = tw(s, size) + size * .9;
+  x.save(); x.translate(X, Y); x.rotate(rot); x.scale(sc, sc); x.globalAlpha = .93; x.strokeStyle = col; x.lineWidth = size * .12;
+  x.beginPath(); x.roundRect(-w / 2, -size * .78, w, size * 1.56, size * .22); x.stroke(); txt(s, 0, 2, size, { col }); x.restore(); }
+
+// 종류마다 그리는 함수. o = data 의 show, u = 구절 안 시각, s = 놓일 때 튀는 배율, at = 동작이 도착하는 시각
+const SHOW = {
+  doc(o, u, s, at) { const n = Math.min(5, (o.lines || []).length), h = 220 + n * 140; paper(110, 890 - h / 2, 860, h, s, () => {
+      rr(0, 0, 860, 120, 0, COL.docHead); txt(o.title, 48, 62, fit(o.title, 760, 48), { col: WHITE, align: 'left' });
+      (o.lines || []).slice(0, 5).forEach((l, i) => { const y = 250 + i * 140, sz = fit(l, 740, 60, 700), on = i === o.mark;
+        if (on && (o.markType || 'highlight') === 'highlight') hl(40, y - 56, Math.min(780, tw(l, sz, 700) + 40), 112, arr(u, at, .25), COL.mark);
+        txt(l, 60, y, sz, { w: 700, align: 'left' });
+        if (on && o.markType === 'circle') ring(60 + tw(l, sz, 700) / 2, y, tw(l, sz, 700) / 2 + 40, 70, arr(u, at, .3), COL.pen);
+        if (on && o.markType === 'strike') { const k = arr(u, at, .2); if (k > 0) rr(50, y - 6, (tw(l, sz, 700) + 20) * k, 12, 6, COL.pen); } });
+    }, { rot: o.rot || 0 }); },
+  chat(o, u, s, at) { paper(110, 610, 860, 520, s, () => {
+      x.fillStyle = '#e9edf3'; x.fillRect(0, 0, 860, 520); x.fillStyle = MID; x.beginPath(); x.arc(86, 96, 46, 0, 7); x.fill();
+      txt(o.name, 156, 74, 40, { align: 'left' }); txt(o.time || '', 156, 124, 30, { w: 400, col: MID, align: 'left' });
+      const sz = fit(o.msg, 660, 56); rr(60, 190, 740, 160, 34, WHITE); const mw = Math.min(692, tw(o.msg, sz) + 40); hl(430 - mw / 2, 222, mw, 96, arr(u, at, .25), COL.mark); txt(o.msg, 430, 272, sz, {}); }); },
+  calendar(o, u, s, at) { const cw = 112; paper(100, 450, 880, 860, s, () => {
+      rr(0, 0, 880, 130, 0, COL.docHead); txt(o.title, 440, 68, fit(o.title, 800, 60), { col: WHITE });
+      '일월화수목금토'.split('').forEach((d, i) => txt(d, 48 + i * cw + cw / 2, 186, 34, { w: 700, col: i === 0 ? COL.pen : MID }));
+      const marks = o.marks || [];
+      for (let d = 1; d <= (o.days || 30); d++) { const idx = (o.first || 0) + d - 1, cx = 48 + (idx % 7) * cw + cw / 2, cy = 290 + Math.floor(idx / 7) * 112, j = marks.indexOf(d);
+        const on = j >= 0 && u >= at + j * .0625; if (on) rr(cx - 48, cy - 48, 96, 96, 16, COL.pen);
+        txt(String(d), cx, cy, 48 * (on ? bump(u, at + j * .0625, .2) : 1), { w: 700, col: on ? WHITE : idx % 7 === 0 ? COL.pen : INK }); } }); },
+  number(o, u, s, at) {
+    if (o.label) txt(o.label, 540, 600, fit(o.label, 900, 76), { col: WHITE, w: 700 });
+    const done = u >= at, v = String(o.value), sz = fit(v, 860, 300) * bump(u, at, .15), sh = done ? 14 * Math.exp(-(u - at) * 9) * Math.sin(u * 70) : 0;
+    const rolled = done ? v : v.replace(/[0-9]/g, (m, i) => String(Math.floor(hash(Math.floor(u * 30) + i) * 10)));   // 숫자가 굴러가다 박에 멈춤
+    txt(rolled, 540 + sh, 900, sz, { col: done ? COL.loss : MID });
+    if (o.sub && done) txt(o.sub, 540, 1130, fit(o.sub, 900, 70), { col: WHITE, w: 700, a: seg(u, at, at + .1) }); },
+  tip(o, u, s) { const b = bump(u, 0, .15);
+    x.fillStyle = COL.tip; x.beginPath(); x.arc(540, 620, 150 * b, 0, 7); x.fill(); txt(String(o.n), 540, 626, 210 * b, { col: WHITE });
+    if (u >= .5) { const t = String(o.text || ''); const ls = wrap(t, 100, 920); ls.slice(0, 2).forEach((l, i) => txt(l, 540, 1000 + i * 130, fit(l, 940, 100) * bump(u, .5, .12), { col: WHITE })); } },
+  word(o, u) { x.fillStyle = COL.dark; x.fillRect(0, 430, W, 880);
+    x.save(); x.beginPath(); x.rect(0, 430, W, 880); x.clip(); x.strokeStyle = 'rgba(255,255,255,.2)'; x.lineWidth = 10; x.beginPath(); x.arc(540, 870, 180 + 500 * (1 - Math.exp(-u * 3)), 0, 7); x.stroke(); x.restore();
+    const ws = [].concat(o.words || o.text || []); const n = ws.length;
+    ws.forEach((wd, i) => { const t0 = i * .5; if (u < t0) return; const y = n === 1 ? 870 : 700 + i * (340 / Math.max(1, n - 1)); txt(wd, 540, y, fit(wd, 940, n === 1 ? 360 : 300) * bump(u, t0, .2), { col: i % 2 ? COL.em : WHITE }); }); },
+};
+
+// ───────── 한 시각의 화면 ─────────
+function curIndex(t) { let i = 0; while (i + 1 < P.length && t >= T0[i + 1]) i++; return i; }
+function showOf(i) { let j = i; while (j > 0 && (!P[j].show || P[j].show === 'same')) j--; return { o: P[j].show, from: j }; }
+function render(t) {
+  t = clamp(t, 0, DUR - 1e-4); const i = curIndex(t), p = P[i], u = t - T0[i], { o, from } = showOf(i);
+  x.fillStyle = COL.desk; x.fillRect(0, 0, W, H);
+  // 증거물: 새로 놓이는 구절에서만 튄다. 같은 물건을 이어 쓰는 구절은 그대로.
+  if (o && SHOW[o.type]) { const fresh = from === i, s = fresh ? bump(u, 0, .05) : 1, at = p.at ?? .5;
+    SHOW[o.type](o, fresh ? u : u + 9, s, fresh ? at : 0); }
+  if (p.stamp) stamp(p.stamp, 760, 1210, 84, COL.pen, u, p.stampAt ?? 1);
+  // 위 제목 띠(영상 내내 고정)
+  x.fillStyle = COL.band; x.fillRect(0, 0, W, 410);
+  const [t1, t2] = D.title || ['', '']; txt(t1, 540, 190, fit(t1, 960, 96), { col: WHITE, w: 900 }); txt(t2, 540, 305, fit(t2, 960, 96), { col: COL.title2, w: 900 });
+  // 아래 자막 띠: 나 = 흰 글자, 조력자 = 색 말풍선 + 이름표
+  let size = 64, ls = emLines(p.text, size, 920, 900); if (ls.length > 2) { size = 54; ls = emLines(p.text, size, 920, 900); }
+  const helper = p.who === 'helper', lh = size * 1.3, y0 = 1460 - (ls.length - 1) * lh / 2;
+  if (helper) { const bw = Math.max(...ls.map(rs => rs.reduce((q, r) => q + tw(r.s, size, 900), 0))) + 80;
+    rr(540 - bw / 2, y0 - lh / 2 - 18, bw, ls.length * lh + 36, 34, D.helper.color);
+    const nm = D.helper.name || '조력자', nw = tw(nm, 34, 900) + 44; rr(540 - bw / 2 + 10, y0 - lh / 2 - 74, nw, 56, 28, WHITE); txt(nm, 540 - bw / 2 + 10 + nw / 2, y0 - lh / 2 - 45, 34, { w: 900 }); }
+  drawEm(ls, 540, y0, size, lh, { w: 900, col: helper ? INK : WHITE, emCol: helper ? (D.helper.emColor || '#b3001b') : COL.em });
+  // 근거 한 줄(출처 · 조건). 자막보다 작게, 플랫폼 버튼이 덮는 맨 아래는 비운다.
+  if (p.chip) wrap(plain(p.chip), 32, 900, 400).slice(0, 2).forEach((l, k) => txt(l, 540, 1640 + k * 42, 32, { w: 400, col: 'rgba(255,255,255,.62)' }));
+}
+
+// ───────── 재생기(파일을 직접 열었을 때만 쓰인다) ─────────
+const sc = document.getElementById('sc'), pp = document.getElementById('pp'), tt = document.getElementById('tt'), note = document.getElementById('note');
+let playing = false, wall = 0, from = 0;
+function draw(t) { render(t); sc.value = t; tt.textContent = t.toFixed(2); const i = curIndex(t); note.textContent = `구절 ${i + 1}/${P.length} · ${P[i].step || ''} · ${P[i].who === 'helper' ? '조력자' : '나'} · ${(P[i].sec).toFixed(1)}초 · 스페이스 = 재생/정지`; }
+function loop() { if (!playing) return; const t = from + (performance.now() - wall) / 1000; if (t >= DUR) { playing = false; pp.textContent = '▶ 재생'; draw(DUR - .001); return; } draw(t); requestAnimationFrame(loop); }
+function toggle() { if (playing) { playing = false; pp.textContent = '▶ 재생'; return; } from = +sc.value >= DUR - .05 ? 0 : +sc.value; wall = performance.now(); playing = true; pp.textContent = '■ 정지'; loop(); }
+pp.onclick = toggle; sc.oninput = () => { playing = false; pp.textContent = '▶ 재생'; draw(+sc.value); };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
+
+// ───────── 시작: data.js → 구절 시각표 → 글꼴 → READY ─────────
+(async () => {
+  try { await loadScript(dataFile); } catch (e) { note.textContent = e.message; return; }
+  D = window.DATA; BEAT = 60 / (D.bpm || 120);
+  COL = Object.assign({ desk: '#1c1f24', band: '#0c0d10', title2: '#ff8a1f', em: '#ffe04a', docHead: '#2f6bff', mark: '#ffe04a', pen: '#e8362b', loss: '#e8362b', tip: '#ff8a1f', dark: '#3a0d10' }, D.colors || {});
+  D.helper = Object.assign({ name: '조력자', color: '#ffb020' }, D.helper || {});
+  // 구절 길이: data 에 sec 가 없으면 1초에 rate 음절로 세고 박의 배수로 올림(최소 3박)
+  const rate = D.syllablesPerSec || 8.5;
+  P = D.phrases.map(p => Object.assign({}, p, { sec: p.sec || Math.max(3 * BEAT, Math.ceil(syll(p.text) / rate / BEAT) * BEAT) }));
+  let acc = 0; T0 = P.map(p => { const v = acc; acc += p.sec; return v; }); DUR = acc + (D.holdEnd ?? 1);
+  P[P.length - 1].sec += (D.holdEnd ?? 1);
+  window.DURATION = DUR; window.T0 = T0; window.render = render; sc.max = DUR;
+  const all = [D.title, D.helper.name, ...D.phrases.map(p => [p.text, p.chip, p.stamp, JSON.stringify(p.show || '')])].flat(3).map(plain).join('') + '0123456789일월화수목금토';
+  try { await Promise.race([Promise.all([400, 700, 800, 900].map(w => document.fonts.load(`${w} 40px "Noto Sans KR"`, all))), new Promise(r => setTimeout(r, 5000))]); } catch (e) {}
+  draw(+(Q.get('t') || 0)); window.READY = true;
+})();
+</script></body></html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>하단 자막</title>
+<!--
+  하단 자막 한 장 — 두 가지로 쓴다(burn_captions.py 가 __값__ 을 채운다).
+    1) 시안(편집실에서 보기): 영상 위에 자막. window.render(t) · DURATION · READY · AUDIO 약속(studio 와 같다)
+    2) 자막 층(LAYER=true): 바탕이 투명한 자막만 — burn_captions.py 가 이것을 찍어 영상 프레임 위에 합친다(mp4 · 정지컷)
+  두 경우가 같은 CSS 를 쓰므로 시안에서 본 모양 그대로 영상에 입혀진다.
+
+  자막 스타일(STYLE.kind)
+    outline : 흰 글자 + 검은 테두리, 강조어만 색(기본)
+    band    : 글자 뒤에 반투명한 검은 띠
+    color   : 테두리 없이 그림자, 강조어만 색
+    pop     : outline + 강조어가 나올 때 잠깐 커졌다 돌아옴
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+<style>
+  __FONTFACE__
+  html,body{margin:0;overflow:hidden;background:transparent}
+  body.page{background:#000}
+  #stage{position:absolute;left:0;top:0;width:__W__px;height:__H__px;overflow:hidden}
+  #stage video{position:absolute}
+  #bg{filter:blur(28px) brightness(.55);transform:scale(1.15)}
+  #cap{position:absolute;left:0;right:0;bottom:__BOTTOM__px;display:flex;justify-content:center;pointer-events:none}
+  #cap .box{max-width:__MAXW__px;text-align:center;font-family:__FONT__;font-weight:__WEIGHT__;font-size:__SIZE__px;line-height:1.28;
+    color:#fff;letter-spacing:-0.01em;word-break:keep-all}
+  #cap .ln{display:block;white-space:nowrap}
+  #cap em{font-style:normal;color:__EMPH__;display:inline-block;transform-origin:50% 70%}
+  .k-outline .box,.k-pop .box{-webkit-text-stroke:__STROKE__px #000;paint-order:stroke fill;text-shadow:0 4px 10px rgba(0,0,0,.35)}
+  .k-band .box{background:rgba(0,0,0,.62);padding:14px 30px 16px;border-radius:14px}
+  .k-color .box{text-shadow:0 2px 0 rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.6)}
+</style></head>
+<body class="__BODY__">
+<div id="stage">
+  <video id="bg" muted playsinline preload="auto"></video>
+  <video id="v" muted playsinline preload="auto"></video>
+  <div id="cap" class="k-__KIND__"><div class="box" id="box"></div></div>
+</div>
+<script>
+const CAPS = __CAPS__;            // [{s, e, lines: ["한 줄", "두 줄"], emph: "강조어"}]  (시안 시각)
+const LAYER = __LAYER__;          // true 면 자막 층만(투명)
+const VIDEO = "__VIDEO__";        // 시안에서 보여 줄 영상(자막 층이면 비움)
+const EDL = __EDL__;              // 영상의 어느 조각을 이어 보여 줄지 [[시작, 끝], …] — null 이면 처음부터 그대로
+const MODE = "__MODE__";          // none | crop | blur (영상을 세로 화면에 놓는 법)
+const KIND = "__KIND__";
+const W = __W__, H = __H__;
+window.AUDIO = "__AUDIO__";
+const box = document.getElementById("box"), v = document.getElementById("v"), bg = document.getElementById("bg");
+const esc = s => s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
+const pieces = EDL || null, starts = []; let acc = 0;
+if (pieces) for (const [a, b] of pieces) { starts.push(acc); acc += b - a; }
+window.DURATION = +(pieces ? acc : Math.max(0, ...CAPS.map(c => c.e)) + 0.5).toFixed(3);
+
+function capAt(t) { for (let i = 0; i < CAPS.length; i++) if (t >= CAPS[i].s && t < CAPS[i].e) return i; return -1; }
+
+// 자막 상태만 그린다(같은 t 면 같은 화면). 자막 층에서는 이 값으로 "다시 찍을지"를 정한다
+window.capState = t => {
+  const i = capAt(t); if (i < 0) return "";
+  const c = CAPS[i], since = t - c.s;
+  const pop = KIND === "pop" && c.emph ? Math.min(1, since / 0.28) : 1;
+  return i + ":" + (pop < 1 ? Math.round(pop * 8) : "x");
+};
+window.drawCap = t => {
+  const i = capAt(t);
+  if (i < 0) { box.innerHTML = ""; box.style.visibility = "hidden"; return; }
+  const c = CAPS[i]; box.style.visibility = "visible";
+  const since = t - c.s, p = Math.min(1, since / 0.28);
+  const k = KIND === "pop" ? 1 + 0.22 * Math.sin(Math.PI * Math.min(1, Math.round(p * 8) / 8)) : 1;
+  box.innerHTML = c.lines.map(l => {
+    let h = esc(l);
+    if (c.emph && l.includes(c.emph)) h = h.replace(esc(c.emph), `<em style="transform:scale(${k.toFixed(3)})">${esc(c.emph)}</em>`);
+    return `<span class="ln">${h}</span>`;
+  }).join("");
+};
+
+function place() {
+  const vw = v.videoWidth || 1920, vh = v.videoHeight || 1080;
+  if (MODE === "crop") {
+    const s = H / vh, w = vw * s; Object.assign(v.style, { width: w + "px", height: H + "px", left: (W - w) / 2 + "px", top: "0px" }); bg.style.display = "none";
+  } else if (MODE === "blur") {
+    const s = W / vw, h = vh * s; Object.assign(v.style, { width: W + "px", height: h + "px", left: "0px", top: (H - h) / 2 + "px" });
+    const w2 = vw * H / vh; Object.assign(bg.style, { width: w2 + "px", height: H + "px", left: (W - w2) / 2 + "px", top: "0px", display: "block" });
+  } else {
+    const s = Math.min(W / vw, H / vh), w = vw * s, h = vh * s;
+    Object.assign(v.style, { width: w + "px", height: h + "px", left: (W - w) / 2 + "px", top: (H - h) / 2 + "px" }); bg.style.display = "none";
+  }
+}
+function srcTime(t) {
+  if (!pieces) return t;
+  t = Math.max(0, Math.min(t, window.DURATION - 1e-3)); let i = starts.length - 1;
+  while (i > 0 && starts[i] > t) i--; return pieces[i][0] + (t - starts[i]);
+}
+function seek(el, t) {
+  return new Promise(res => { if (Math.abs(el.currentTime - t) < 1 / 60) return res();
+    const done = () => { el.removeEventListener("seeked", done); res(); }; el.addEventListener("seeked", done); el.currentTime = t; setTimeout(done, 1500); });
+}
+window.render = async t => {
+  drawCap(t);
+  if (!LAYER && VIDEO) { const s = srcTime(t); await Promise.all([seek(v, s), MODE === "blur" ? seek(bg, s) : null]); }
+};
+const ready = () => document.fonts.ready.then(() => document.fonts.load(`__WEIGHT__ __SIZE__px __FONTNAME__`, CAPS.map(c => c.lines.join("")).join("") || "가"))
+  .then(() => window.render(0)).then(() => { window.READY = true; });
+if (!LAYER && VIDEO) {
+  v.src = VIDEO; if (MODE === "blur") bg.src = VIDEO; else bg.style.display = "none";
+  v.addEventListener("loadedmetadata", () => { place(); ready(); });
+} else { v.style.display = bg.style.display = "none"; ready(); }
+</script>
+</body></html>

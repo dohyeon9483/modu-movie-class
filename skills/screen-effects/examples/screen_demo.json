@@ -1,0 +1,16 @@
+{
+  "_설명": "화면 효과 견본 — 가로 화면 녹화(screen_demo.mp4, 10초)에 확대 · 네모 · 형광펜 · 체크 · 동그라미 · 참고 카드 · 말자막을 얹는다. 좌표는 _shared/sample_media/boxes.json(원본 1920x1080 픽셀), 시각은 초.",
+  "src": "../../_shared/sample_media/screen_demo.mp4",
+  "out": "out/screen_demo.mp4",
+  "mode": "burn",
+  "sfx_lib": true,
+  "effects": [
+    {"type": "subs", "words": "../../_shared/sample_media/talk_demo.words.json", "style": "pill", "line": 22, "t0": 0, "t1": 10},
+    {"type": "zoom", "box": [400, 270, 860, 460], "t0": 0.5, "t1": 3.6, "ease_in": 0.8, "ease_out": 0.6},
+    {"type": "box", "box": [820, 305, 252, 31], "pad": 12, "label": "세로 크기", "t0": 1.0, "t1": 3.4},
+    {"type": "hl", "box": [420, 410, 530, 46], "t0": 4.0, "t1": 6.2},
+    {"type": "check", "at": [875, 540], "label": "켜기", "t0": 4.8, "t1": 6.6},
+    {"type": "ref", "chip": "참고", "title": "배경음악 크기", "body": "말소리보다 한참 작게<br>-32 LUFS 안팎", "t0": 4.2, "t1": 6.6},
+    {"type": "circle", "box": [1380, 820, 340, 100], "label": "마지막에 누르기", "t0": 7.0, "t1": 9.6}
+  ]
+}

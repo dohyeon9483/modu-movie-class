@@ -1,0 +1,16 @@
+{
+  "_설명": "좌표 · 크기는 세로 1080x1920 기준(base_width 1080). --scale 0.5 로 시안을 만들면 자동으로 절반이 된다. 값은 모두 예시다.",
+  "base_width": 1080,
+  "font": null,
+  "titles": [
+    {"text": "예시", "start": 0.5, "end": 3.0, "x": "center", "y": 170, "size": 430, "color": "#FFFFFF",
+     "enter": "slide-left", "enter_sec": 0.7, "drift": 12, "exit": "slide-left", "exit_sec": 0.5},
+    {"text": "제목", "start": 3.6, "end": 6.0, "x": "center", "y": 170, "size": 430, "color": "#FFD60A",
+     "enter": "drop", "enter_sec": 0.45, "exit": "fade", "exit_sec": 0.3}
+  ],
+  "caption_style": {"size": 64, "y": 1380, "color": "#FFFFFF", "box": "#000000", "box_alpha": 0.6},
+  "captions": [
+    {"text": "예시 자막 한 줄", "start": 0.5, "end": 3.0},
+    {"text": "예시 자막 두 번째", "start": 3.6, "end": 6.0}
+  ]
+}

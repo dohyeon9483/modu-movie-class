@@ -1,0 +1,15 @@
+/* 효과 부품의 색 · 글꼴 토큰. 내 채널 색으로 바꾸려면 이 파일만 고친다.
+   글꼴은 인터넷(CDN)에서 받는다 — 파일을 저장소에 넣지 않는다. 상업 이용 무료 글꼴이지만 쓰기 전에 각 배포처의 이용 조건을 확인한다(screen-effects SKILL.md «필요한 것»). */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css");
+@import url("https://fonts.googleapis.com/css2?family=East+Sea+Dokdo&family=Noto+Sans+KR:wght@400;500;700;900&display=block");
+:root{
+  --sans:"Noto Sans KR",sans-serif;
+  --hand:"East Sea Dokdo",cursive;           /* 손글씨 메모 · 화살표 글씨 */
+  --k-font:Pretendard,"Noto Sans KR",sans-serif;
+  --k-w-head:900;
+  --k-ink:#F4F2EC; --k-ink-rgb:244,242,236; --k-dim:#9C978E;   /* 글자 */
+  --k-acc:#FFD400; --k-acc-rgb:255,212,0; --k-acc-t:#FFD400; --k-on-acc:#111;   /* 강조색 하나 */
+  --k-page:#121212;                          /* 바탕 */
+  --k-glass-rgb:244,242,236; --k-glass-min:1; --k-panel-ink:#151515; --k-panel-acc:#151515;   /* 밝은 카드(.pn) */
+  --k-hl-rgb:255,212,0; --k-shadow-rgb:0,0,0; --k-tint-rgb:0,0,0; --k-bad:#FF3B3B; --k-r-card:18px;
+}

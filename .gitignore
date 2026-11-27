@@ -1,0 +1,12 @@
+# 작업 결과 · 시험 재료는 올리지 않는다
+__pycache__/
+*.pyc
+.env
+sample_media/
+out/
+exports/
+*.mp4
+*.mov
+*.wav
+*.mp3
+.DS_Store

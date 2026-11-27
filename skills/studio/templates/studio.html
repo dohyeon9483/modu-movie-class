@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>편집실</title>
+<style>
+  :root{
+    --bg:#121417; --panel:#1b1e23; --panel2:#23272e; --line:#323843;
+    --text:#e9ecf1; --muted:#9aa3b0; --accent:#5b9dff; --accent-ink:#0b1220;
+    --done:#6b7480; --warn:#ffb648; --danger:#ff6b6b; --here:#2b3a55;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font:14px/1.5 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+  button,select,textarea{font:inherit;color:inherit}
+  button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:var(--muted)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+  select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;max-width:220px}
+
+  header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:16px;margin:0 6px 0 0}
+  header label{display:flex;gap:6px;align-items:center;color:var(--muted)}
+  #status{color:var(--muted);font-size:13px;margin-left:auto}
+  #status.warn{color:var(--warn)}
+
+  main{display:flex;gap:16px;padding:14px 16px;height:calc(100% - 56px)}
+  #stageCol{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0}
+  #stageBox{flex:1 1 auto;width:100%;display:flex;align-items:center;justify-content:center;min-height:200px}
+  #stage{position:relative;overflow:hidden;background:#000;border-radius:10px;cursor:pointer;box-shadow:0 0 0 1px var(--line)}
+  #stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none;background:#000}
+  #stage video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+  #empty{color:var(--muted);text-align:center;padding:30px;max-width:420px}
+
+  #controls{width:100%;max-width:640px;display:flex;flex-direction:column;gap:8px}
+  #row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #play{min-width:72px}
+  #time{font-variant-numeric:tabular-nums;font-size:18px;font-weight:700;min-width:120px}
+  #time small{font-size:13px;color:var(--muted);font-weight:400}
+  .step{padding:6px 9px;font-size:13px}
+  #track{position:relative;height:28px;cursor:pointer;touch-action:none}
+  #track .bar{position:absolute;left:0;right:0;top:12px;height:4px;border-radius:2px;background:var(--line)}
+  #track .fill{position:absolute;left:0;top:12px;height:4px;border-radius:2px;background:var(--accent)}
+  #track .head{position:absolute;top:6px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--text)}
+  #track .tick{position:absolute;top:2px;width:3px;height:9px;margin-left:-1.5px;border-radius:2px;background:var(--warn)}
+  #track .tick.done{background:var(--done)}
+  #hint{color:var(--muted);font-size:12px}
+  kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px}
+
+  aside{flex:0 0 360px;display:flex;flex-direction:column;gap:12px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+  #addHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  #addAt{font-weight:700}
+  textarea{width:100%;min-height:74px;resize:vertical;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
+  #addRow{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--muted);font-size:12px}
+  #listCard{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
+  #listHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+  #listHead label{color:var(--muted);font-size:12px;display:flex;gap:4px;align-items:center}
+  #list{list-style:none;margin:0;padding:0;overflow:auto;flex:1 1 auto;display:flex;flex-direction:column;gap:6px}
+  #list li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:start;padding:8px;border-radius:8px;background:var(--panel2);border:1px solid transparent}
+  #list li.here{border-color:var(--accent);background:var(--here)}
+  #list li.done .txt{color:var(--done);text-decoration:line-through}
+  #list .at{font-variant-numeric:tabular-nums;font-weight:700;padding:2px 8px;font-size:13px}
+  #list .txt{white-space:pre-wrap;word-break:break-word;padding-top:3px}
+  #list .reply{grid-column:2/4;color:var(--muted);font-size:12px;white-space:pre-wrap}
+  #list .acts{display:flex;gap:4px}
+  #list .acts button{padding:2px 7px;font-size:12px}
+  #list .empty{background:none;color:var(--muted);display:block}
+
+  /* 좁은 화면: 위에 영상, 아래에 코멘트 */
+  @media (max-width: 860px){
+    main{flex-direction:column;height:auto}
+    #stageBox{height:62vh;flex:none}
+    aside{flex:none}
+    #list{max-height:50vh}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>편집실</h1>
+  <label>프로젝트 <select id="project"></select></label>
+  <label>파일 <select id="file"></select></label>
+  <button id="reload" title="파일을 다시 불러온다(고친 영상 보기)">새로고침</button>
+  <span id="status">불러오는 중…</span>
+</header>
+<main>
+  <section id="stageCol">
+    <div id="stageBox"><div id="stage"></div></div>
+    <div id="controls">
+      <div id="row1">
+        <button id="play" class="primary">재생</button>
+        <span id="time">0.0초 <small>/ 0.0초</small></span>
+        <button class="step" data-d="-1">−1초</button>
+        <button class="step" data-d="-0.1">−0.1</button>
+        <button class="step" data-d="0.1">+0.1</button>
+        <button class="step" data-d="1">+1초</button>
+      </div>
+      <div id="track" role="slider" aria-label="재생 위치" tabindex="-1">
+        <div class="bar"></div><div class="fill"></div><div id="ticks"></div><div class="head"></div>
+      </div>
+      <div id="hint"><kbd>Space</kbd> 재생 · 멈춤 &nbsp; <kbd>←</kbd><kbd>→</kbd> 0.1초 &nbsp; <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> 1초 &nbsp; <kbd>Home</kbd> 처음 &nbsp; <kbd>C</kbd> 코멘트 쓰기 · 노란 눈금 = 코멘트</div>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <div id="addHead"><span id="addAt">0.0초에 코멘트</span><button id="useNow" class="step" title="지금 시각으로 다시 맞추기">지금 시각</button></div>
+      <textarea id="text" placeholder="무엇이 · 어떻게 이상하고 · 어떻게 되면 좋은지&#10;예) 글자가 너무 빨리 사라져서 못 읽겠어. 1초 더 머물게"></textarea>
+      <div id="addRow"><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 저장 · <kbd>Esc</kbd> 나가기</span><button id="save" class="primary">저장</button></div>
+    </div>
+    <div class="card" id="listCard">
+      <div id="listHead"><strong id="count">코멘트</strong><label><input type="checkbox" id="hideDone"> 완료 숨기기</label></div>
+      <ol id="list"></ol>
+    </div>
+  </aside>
+</main>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const stage = $('#stage'), stageBox = $('#stageBox'), statusEl = $('#status');
+  const S = { project: null, file: null, mode: null, t: 0, D: 10, W: 1080, H: 1920,
+              playing: false, wall: 0, from: 0, frame: null, video: null, audio: null,
+              comments: [], projects: [], commentAt: 0, server: true };
+
+  const fmt = t => (Math.round(t * 10) / 10).toFixed(1) + '초';
+  const clamp = t => Math.max(0, Math.min(S.D, t));
+  const keyOf = c => c.created + '|' + c.t + '|' + c.text;
+  function status(msg, warn) { statusEl.textContent = msg; statusEl.classList.toggle('warn', !!warn); }
+
+  // ---------- 서버 ----------
+  async function api(path, opt) {
+    const r = await fetch(path, Object.assign({ cache: 'no-store' }, opt));
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  }
+  const getComments = () => api('/api/comments?project=' + encodeURIComponent(S.project));
+  const putComments = list => api('/api/comments?project=' + encodeURIComponent(S.project),
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(list) });
+
+  // 늘 최신 파일을 읽고 고친 뒤 저장한다(그사이 Claude 가 done 표시를 했어도 덮어쓰지 않게)
+  async function mutate(fn) {
+    try {
+      const latest = await getComments();
+      S.comments = await putComments(fn(latest));
+      drawList(); status('저장했습니다 · projects/' + S.project + '/comments.json');
+    } catch (e) { status('저장 실패: ' + e.message, true); }
+  }
+
+  async function loadProjects() {
+    try {
+      const j = await api('/api/projects');
+      S.projects = j.projects;
+    } catch (e) {
+      S.server = false;
+      status('서버 없이 열렸습니다. 코멘트를 저장하려면 studio_server.py 로 여세요.', true);
+      showEmpty('편집실은 서버로 열어야 합니다.<br>Claude 에게 «편집실 열어 줘»라고 말하거나<br><code>python scripts/studio_server.py</code> 를 실행하세요.');
+      return;
+    }
+    const sel = $('#project'); sel.innerHTML = '';
+    if (!S.projects.length) {
+      showEmpty('projects 폴더에 프로젝트가 없습니다.<br>projects/&lt;프로젝트 이름&gt;/index.html 을 만들면 여기에 보입니다.');
+      status('프로젝트 없음', true); return;
+    }
+    S.projects.forEach(p => {
+      const o = document.createElement('option'); o.value = p.name;
+      o.textContent = p.name + (p.open ? `  (미완료 ${p.open})` : ''); sel.appendChild(o);
+    });
+    const q = new URLSearchParams(location.search);
+    const want = q.get('project');
+    sel.value = S.projects.some(p => p.name === want) ? want : S.projects[0].name;
+    await openProject(sel.value, q.get('file'));
+  }
+
+  async function openProject(name, file) {
+    S.project = name;
+    const p = S.projects.find(x => x.name === name);
+    const fsel = $('#file'); fsel.innerHTML = '';
+    (p.files || []).forEach(f => {
+      const o = document.createElement('option'); o.value = f.name;
+      o.textContent = f.name + (f.kind === 'video' ? ' (영상)' : ''); fsel.appendChild(o);
+    });
+    const pick = p.files.some(f => f.name === file) ? file : p.default;
+    if (pick) fsel.value = pick;
+    try { S.comments = await getComments(); } catch (e) { S.comments = []; status(e.message, true); }
+    drawList();
+    if (!pick) { showEmpty('이 프로젝트에는 열 파일이 없습니다.<br>index.html(render(t) 방식) 이나 mp4 를 넣어 주세요.'); status(name + ' · 파일 없음', true); return; }
+    loadMedia(pick);
+  }
+
+  // ---------- 영상 ----------
+  function showEmpty(html) {
+    stop(); S.mode = null; stage.innerHTML = '<div id="empty">' + html + '</div>';
+    stage.style.width = ''; stage.style.height = ''; stage.style.background = 'none';
+  }
+
+  function loadMedia(file) {
+    stop();
+    S.file = file; S.t = 0; S.audio = null; S.frame = null; S.video = null;
+    const q = new URLSearchParams(location.search); q.set('project', S.project); q.set('file', file);
+    history.replaceState(null, '', '?' + q);
+    const p = S.projects.find(x => x.name === S.project);
+    const kind = (p.files.find(f => f.name === file) || {}).kind;
+    const src = '/projects/' + encodeURIComponent(S.project) + '/' + encodeURIComponent(file) + '?v=' + Date.now();
+    stage.innerHTML = ''; stage.style.background = '#000';
+    if (kind === 'video') {
+      const v = document.createElement('video'); v.src = src; v.preload = 'auto'; v.playsInline = true;
+      v.addEventListener('loadedmetadata', () => {
+        S.D = v.duration || 0; S.W = v.videoWidth || 1080; S.H = v.videoHeight || 1920;
+        layout(); drawUI(); status(S.project + ' / ' + file + ' · 영상 ' + fmt(S.D));
+      });
+      v.addEventListener('ended', () => { S.playing = false; drawUI(); });
+      stage.appendChild(v); S.video = v; S.mode = 'video';
+    } else {
+      const f = document.createElement('iframe'); f.src = src; stage.appendChild(f); S.frame = f; S.mode = 'html';
+      status('불러오는 중… ' + file);
+      f.addEventListener('load', () => waitReady(f, file));
+    }
+  }
+
+  function waitReady(f, file) {
+    const t0 = performance.now();
+    const tick = () => {
+      const w = f.contentWindow; if (!w) return;
+      const hasRender = typeof w.render === 'function';
+      if (w.READY || (hasRender && performance.now() - t0 > 1500) || performance.now() - t0 > 4000) {
+        S.D = Number(w.DURATION) || 10;
+        S.W = Number(w.WIDTH) || 1080; S.H = Number(w.HEIGHT) || 1920;
+        if (w.AUDIO) { try { S.audio = new Audio(new URL(w.AUDIO, f.src).href); S.audio.preload = 'auto'; } catch (e) {} }
+        layout(); draw(); drawUI();
+        if (hasRender) status(S.project + ' / ' + file + ' · ' + fmt(S.D) + (S.audio ? ' · 소리 있음' : ''));
+        else status('이 파일에는 render(t) 가 없어 시각을 조종할 수 없습니다. 화면은 저절로 재생됩니다.', true);
+        return;
+      }
+      setTimeout(tick, 60);
+    };
+    tick();
+  }
+
+  function layout() {
+    if (!S.mode) return;
+    const bw = stageBox.clientWidth, bh = stageBox.clientHeight;
+    const s = Math.min(bw / S.W, bh / S.H);
+    stage.style.width = Math.floor(S.W * s) + 'px'; stage.style.height = Math.floor(S.H * s) + 'px';
+    if (S.frame) {
+      S.frame.style.width = S.W + 'px'; S.frame.style.height = S.H + 'px';
+      S.frame.style.transform = 'scale(' + s + ')';
+    }
+  }
+  new ResizeObserver(layout).observe(stageBox);
+
+  function draw() {
+    if (S.mode !== 'html' || !S.frame) return;
+    const w = S.frame.contentWindow;
+    if (w && typeof w.render === 'function') { try { w.render(S.t); } catch (e) { console.error(e); } }
+  }
+
+  function seek(t) {
+    S.t = clamp(t);
+    if (S.mode === 'video' && S.video) S.video.currentTime = S.t;
+    if (S.playing) { S.wall = performance.now(); S.from = S.t; if (S.audio) S.audio.currentTime = S.t; }
+    draw(); drawUI();
+  }
+
+  function play() {
+    if (!S.mode) return;
+    if (S.t >= S.D - 0.05) seek(0);
+    S.playing = true; S.wall = performance.now(); S.from = S.t;
+    if (S.mode === 'video') S.video.play();
+    if (S.audio) { S.audio.currentTime = S.t; S.audio.play().catch(() => {}); }
+    requestAnimationFrame(loop); drawUI();
+  }
+  function stop() {
+    S.playing = false;
+    if (S.video) S.video.pause();
+    if (S.audio) S.audio.pause();
+    drawUI();
+  }
+  const toggle = () => S.playing ? stop() : play();
+
+  function loop() {
+    if (!S.playing) return;
+    if (S.mode === 'video') S.t = S.video.currentTime;
+    else if (S.audio && !S.audio.paused && S.audio.currentTime < S.audio.duration) S.t = S.audio.currentTime;
+    else S.t = S.from + (performance.now() - S.wall) / 1000;
+    if (S.t >= S.D) { S.t = S.D; draw(); stop(); return; }
+    draw(); drawUI();
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- 화면 갱신 ----------
+  function drawUI() {
+    $('#play').textContent = S.playing ? '멈춤' : '재생';
+    $('#time').innerHTML = fmt(S.t) + ' <small>/ ' + fmt(S.D) + '</small>';
+    const pct = S.D ? (S.t / S.D * 100) : 0;
+    $('#track .fill').style.width = pct + '%'; $('#track .head').style.left = pct + '%';
+    if (document.activeElement !== $('#text')) { S.commentAt = S.t; }
+    $('#addAt').textContent = fmt(S.commentAt) + '에 코멘트';
+    document.querySelectorAll('#list li[data-t]').forEach(li =>
+      li.classList.toggle('here', Math.abs(Number(li.dataset.t) - S.t) < 0.25));
+  }
+
+  function drawList() {
+    const list = $('#list'), hide = $('#hideDone').checked;
+    const items = [...S.comments].sort((a, b) => a.t - b.t);
+    const open = items.filter(c => !c.done).length;
+    $('#count').textContent = `코멘트 ${items.length}개 · 미완료 ${open}`;
+    list.innerHTML = '';
+    const shown = items.filter(c => !(hide && c.done));
+    if (!shown.length) {
+      const li = document.createElement('li'); li.className = 'empty';
+      li.textContent = items.length ? '모두 완료했습니다.' : '아직 코멘트가 없습니다. 영상을 멈추고 오른쪽 칸에 적어 보세요.';
+      list.appendChild(li);
+    }
+    shown.forEach(c => {
+      const li = document.createElement('li'); li.dataset.t = c.t; if (c.done) li.classList.add('done');
+      const at = document.createElement('button'); at.className = 'at'; at.textContent = fmt(c.t);
+      at.title = '이 시각으로 이동'; at.onclick = () => { stop(); seek(c.t); at.blur(); };
+      const txt = document.createElement('div'); txt.className = 'txt'; txt.textContent = c.text;
+      txt.style.cursor = 'pointer'; txt.onclick = at.onclick;
+      const acts = document.createElement('div'); acts.className = 'acts';
+      const done = document.createElement('button'); done.textContent = c.done ? '되살리기' : '완료';
+      done.onclick = () => mutate(l => l.map(x => keyOf(x) === keyOf(c) ? Object.assign({}, x, { done: !c.done }) : x));
+      const del = document.createElement('button'); del.textContent = '지우기';
+      del.onclick = () => { if (confirm(fmt(c.t) + ' 코멘트를 지울까요?\n' + c.text)) mutate(l => l.filter(x => keyOf(x) !== keyOf(c))); };
+      acts.append(done, del); li.append(at, txt, acts);
+      if (c.reply) { const r = document.createElement('div'); r.className = 'reply'; r.textContent = '↳ ' + c.reply; li.appendChild(r); }
+      list.appendChild(li);
+    });
+    const ticks = $('#ticks'); ticks.innerHTML = '';
+    if (S.D) items.forEach(c => {
+      const d = document.createElement('div'); d.className = 'tick' + (c.done ? ' done' : '');
+      d.style.left = Math.min(100, c.t / S.D * 100) + '%'; d.title = fmt(c.t) + ' ' + c.text; ticks.appendChild(d);
+    });
+    drawUI();
+  }
+
+  async function saveComment() {
+    const text = $('#text').value.trim();
+    if (!text || !S.project) return;
+    const c = { t: Math.round(S.commentAt * 10) / 10, text, done: false, created: new Date().toISOString().slice(0, 19) };
+    await mutate(l => l.concat([c]));
+    $('#text').value = ''; $('#text').blur();
+  }
+
+  // ---------- 입력 ----------
+  $('#play').onclick = e => { toggle(); e.currentTarget.blur(); };
+  stage.onclick = toggle;
+  document.querySelectorAll('.step[data-d]').forEach(b => b.onclick = () => { stop(); seek(S.t + Number(b.dataset.d)); b.blur(); });
+  $('#useNow').onclick = e => { S.commentAt = S.t; drawUI(); $('#text').focus(); e.currentTarget.blur(); };
+  $('#save').onclick = saveComment;
+  $('#hideDone').onchange = drawList;
+  $('#project').onchange = e => openProject(e.target.value);
+  $('#file').onchange = e => loadMedia(e.target.value);
+  $('#reload').onclick = async e => {
+    e.currentTarget.blur(); const keep = S.t, file = S.file;
+    const j = await api('/api/projects').catch(() => null); if (j) S.projects = j.projects;
+    await openProject(S.project, file); setTimeout(() => seek(keep), 400);
+  };
+  $('#text').addEventListener('focus', () => { stop(); S.commentAt = S.t; drawUI(); });
+  $('#text').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveComment(); }
+    if (e.key === 'Escape') $('#text').blur();
+  });
+
+  // 재생바: 누르거나 끌어서 이동
+  const track = $('#track');
+  const fromX = x => { const r = track.getBoundingClientRect(); return (x - r.left) / r.width * S.D; };
+  track.addEventListener('pointerdown', e => {
+    track.setPointerCapture(e.pointerId); const was = S.playing; stop(); seek(fromX(e.clientX));
+    const move = ev => seek(fromX(ev.clientX));
+    const up = () => { track.removeEventListener('pointermove', move); track.removeEventListener('pointerup', up); if (was) play(); };
+    track.addEventListener('pointermove', move); track.addEventListener('pointerup', up);
+  });
+
+  document.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'select' || (tag === 'input' && e.target.type !== 'checkbox')) return;
+    const big = e.shiftKey ? 1 : 0.1;
+    if (e.code === 'Space') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stop(); seek(Math.round((S.t - big) * 10) / 10); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stop(); seek(Math.round((S.t + big) * 10) / 10); }
+    else if (e.key === 'Home') { e.preventDefault(); stop(); seek(0); }
+    else if (e.key === 'c' || e.key === 'C' || e.key === 'ㅊ') { e.preventDefault(); $('#text').focus(); }
+  });
+
+  // Claude 가 comments.json 을 고치면(완료 표시 등) 몇 초 안에 목록에 반영
+  setInterval(async () => {
+    if (!S.server || !S.project || document.hidden || document.activeElement === $('#text')) return;
+    try {
+      const l = await getComments();
+      if (JSON.stringify(l) !== JSON.stringify(S.comments)) { S.comments = l; drawList(); }
+    } catch (e) {}
+  }, 4000);
+
+  loadProjects();
+})();
+</script>
+</body>
+</html>

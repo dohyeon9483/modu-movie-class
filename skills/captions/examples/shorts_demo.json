@@ -1,0 +1,31 @@
+{
+  "_설명": "세로 쇼츠 견본 — 가로 영상(talk_demo.mp4)에서 다섯 구간을 골라 '결론부터' 순서로 다시 붙인다. 시각은 원본 초(in/out), 구간 안 효과 시각(t)은 그 구간 시작부터의 초.",
+  "src": "../../_shared/sample_media/talk_demo.mp4",
+  "words": "../../_shared/sample_media/talk_demo.words.json",
+  "out": "out/shorts_demo.mp4",
+  "fps": 30,
+  "max_chars": 14,
+  "replace": {},
+  "sfx_vol": 0.5,
+  "segments": [
+    {"in": 2.7, "out": 4.95, "layout": "speaker",
+     "titles": [{"t": 0, "chip": "쇼츠 편집", "html": "<mark>결론</mark>부터<br>보여 주기", "size": 96}]},
+    {"in": 0.3, "out": 2.65, "layout": "speaker", "style": "cc", "cap_mode": "box",
+     "titles": [{"t": 0, "html": "처음 <mark>3초</mark>", "size": 110, "speed": true}],
+     "fx": [{"type": "emoji", "t": 0.4, "ch": "⏱️", "x": 780, "y": 330, "size": 140}],
+     "cam": [{"t": 0.8, "z": 1.25, "mode": "cut"}], "focus": [960, 410],
+     "sfx": [{"t": 0.8, "kind": "pop"}]},
+    {"in": 5.0, "out": 9.4, "layout": "split", "split_y": 900, "style": "cc", "cap_mode": "karaoke",
+     "speaker": {"cx": 960, "cy": 160, "cw": 880},
+     "fx": [{"type": "list", "t": 0.2, "y": 330, "items": [{"t": 0.2, "text": "한 줄로 짧게", "emoji": "✂️"}, {"t": 2.2, "text": "지금 낱말만 강조", "emoji": "🖍️"}]}],
+     "sfx": [{"t": 0.2, "kind": "step"}, {"t": 2.2, "kind": "check"}]},
+    {"in": 9.45, "out": 13.05, "layout": "speaker",
+     "titles": [{"t": 0, "t1": 0.3, "chip": "효과음", "html": "작게, <mark>필요한 곳</mark>만"}],
+     "fx": [{"type": "kit", "fx": "count_up", "t": 0.3, "t1": 3.6, "dy": -340, "p": {"from": 0, "to": 0.22, "dec": 2, "unit": "", "label": "효과음 기본 *크기*"}}],
+     "sfx": [{"t": 0.3, "kind": "count"}]},
+    {"in": 13.1, "out": 15.9, "layout": "speaker",
+     "titles": [{"t": 0, "chip": "마무리", "html": "끝에는 <mark>다음 행동</mark>"}],
+     "cta": {"at": 1.2, "html": "저장해 두고 따라 해 보세요", "y": 560},
+     "sfx": [{"t": 1.2, "kind": "done"}]}
+  ]
+}

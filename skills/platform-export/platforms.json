@@ -1,0 +1,60 @@
+{
+  "_설명": "플랫폼별 규격. 규격은 자주 바뀐다 — 쓰기 전에 각 값의 source 를 열어 지금 값과 같은지 확인하고, 다르면 이 파일을 고친다. status: «공식 확인»(공식 도움말에서 직접 읽음) · «[확인 필요]»(공식 값을 못 찾았거나 요약으로만 봄). checked 는 마지막으로 확인한 달.",
+  "export_defaults": {
+    "_설명": "세 플랫폼에 함께 올릴 수 있게 잡은 내보내기 설정(유튜브 업로드 권장 인코딩을 바탕으로). 플랫폼별 값이 다르면 아래 platforms 의 export 가 덮어쓴다.",
+    "size": "1080x1920", "container": "mp4", "vcodec": "libx264", "profile": "high", "pix_fmt": "yuv420p",
+    "color": "bt709", "max_fps": 60, "crf": 18, "maxrate": "16M", "bufsize": "32M",
+    "acodec": "aac", "sample_rate": 48000, "channels": 2, "abitrate": "256k", "faststart": true
+  },
+  "platforms": {
+    "youtube_shorts": {
+      "name": "유튜브 쇼츠",
+      "max_sec": 180,
+      "specs": [
+        {"item": "길이", "value": "3분(180초)까지", "status": "공식 확인", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/15424877"},
+        {"item": "화면 비율", "value": "세로 또는 정사각(16:9 같은 가로는 일반 영상으로 분류)", "status": "공식 확인", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/15424877"},
+        {"item": "해상도", "value": "1080x1920 을 씀(쇼츠 도움말에 해상도 값이 없음)", "status": "[확인 필요]", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/12921536"},
+        {"item": "파일 · 인코딩", "value": "MP4 · moov 앞쪽(Fast Start) · H.264 High · 순차 주사 · 4:2:0 · AAC-LC · 48kHz · BT.709 · 녹화한 프레임 수 그대로", "status": "공식 확인", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/1722171"},
+        {"item": "권장 비트레이트(1080p SDR)", "value": "표준 프레임 8Mbps · 높은 프레임(48~60) 12Mbps, 소리 스테레오 384kbps", "status": "공식 확인", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/1722171"},
+        {"item": "가림 영역", "value": "공식 수치 못 찾음 — skills/_shared/safezones.json 의 youtube 값(대략값)을 씀", "status": "[확인 필요]", "checked": "2026-11",
+         "source": ""},
+        {"item": "음악", "value": "3분 쇼츠에서 대부분의 곡은 90초까지(곡에 따라 60 · 30초)", "status": "공식 확인", "checked": "2026-11",
+         "source": "https://support.google.com/youtube/answer/15424877"},
+        {"item": "제목 · 설명 · 해시태그 글자 수", "value": "—", "status": "[확인 필요]", "checked": "", "source": ""}
+      ]
+    },
+    "instagram_reels": {
+      "name": "인스타그램 릴스",
+      "max_sec": null,
+      "min_fps": 30,
+      "specs": [
+        {"item": "화면 비율", "value": "1.91:1 ~ 9:16 사이(세로 9:16 을 씀)", "status": "[확인 필요]", "checked": "2026-11",
+         "note": "공식 도움말 페이지를 직접 열지 못하고 검색 결과 요약으로만 봄",
+         "source": "https://help.instagram.com/1038071743007909"},
+        {"item": "프레임 · 해상도 하한", "value": "초당 30프레임 이상 · 720px 이상", "status": "[확인 필요]", "checked": "2026-11",
+         "note": "위와 같음(검색 결과 요약)", "source": "https://help.instagram.com/1038071743007909"},
+        {"item": "길이", "value": "—", "status": "[확인 필요]", "checked": "2026-11", "note": "공식 값을 못 찾음. 앱에서 올릴 때 나오는 안내를 확인", "source": ""},
+        {"item": "피드에서 잘림", "value": "피드에서는 4:5 로 잘려 보인다는 안내가 있음", "status": "[확인 필요]", "checked": "2026-11", "source": ""},
+        {"item": "가림 영역", "value": "광고 안내를 인용한 글에 위 14% · 아래 35% · 양옆 6% 가 돌지만 공식 페이지에서 확인 못 함 — skills/_shared/safezones.json 의 reels 값(대략값)을 씀", "status": "[확인 필요]", "checked": "2026-11", "source": ""},
+        {"item": "캡션 · 해시태그 수", "value": "—", "status": "[확인 필요]", "checked": "", "source": ""}
+      ]
+    },
+    "tiktok": {
+      "name": "틱톡",
+      "max_sec": null,
+      "specs": [
+        {"item": "길이 · 파일 크기(일반 게시물)", "value": "—", "status": "[확인 필요]", "checked": "2026-11",
+         "note": "공식 도움말에서 값을 못 찾음(고객센터 목록 페이지에는 값이 없음). 다른 글들의 값이 서로 다름", "source": "https://support.tiktok.com/"},
+        {"item": "광고용 세로 영상 규격(참고)", "value": "9:16 · 540x960 이상 · 500MB 이하 · mp4/mov/mpeg/3gp · 5~60초(광고 규격이라 일반 게시물과 다를 수 있음)", "status": "[확인 필요]", "checked": "2026-11",
+         "note": "광고 도움말을 검색 결과 요약으로만 봄", "source": "https://ads.tiktok.com/help/article?aid=10002742"},
+        {"item": "가림 영역", "value": "공식은 광고 도움말의 내려받기 파일(zip)로만 제공 — skills/_shared/safezones.json 의 tiktok 값(대략값)을 씀", "status": "[확인 필요]", "checked": "2026-11", "source": "https://ads.tiktok.com/help/article?aid=10002742"},
+        {"item": "캡션 · 해시태그", "value": "—", "status": "[확인 필요]", "checked": "", "source": ""}
+      ]
+    }
+  }
+}

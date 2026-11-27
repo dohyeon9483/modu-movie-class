@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>랭킹 쇼츠 틀</title>
+<!--
+  랭킹 쇼츠 틀 (세로 1080×1920). 글자 · 숫자는 전부 같은 폴더의 data.js 에서만 읽는다(이 파일에 내용을 적지 않는다).
+  - 공개 순서는 늘 끝 순위 → 1위. 아직 공개하지 않은 순위는 «?» 자리만.
+  - 항목 수 · 이름 길이 · 자릿수가 바뀌어도 줄 높이 · 글자 크기 · 눈금이 저절로 맞춰진다.
+  - window.render(t) · window.DURATION · window.READY · window.REVEAL(순위별 공개 시각)
+  - 다른 데이터로 보기: index.html?data=test_data.js · 화면만: index.html?render
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css?family=Noto+Sans+KR:400,700,900&display=swap" rel="stylesheet">
+<style>
+html,body{height:100%}
+body{margin:0;background:#101012;color:#ddd;font:14px/1.4 sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box}
+canvas{height:calc(100vh - 110px);aspect-ratio:9/16;background:#f4f2ec;box-shadow:0 0 0 1px #333}
+.bar{display:flex;gap:10px;align-items:center;width:min(520px,94vw)} input{flex:1} button{padding:6px 14px;font:inherit}
+.note{opacity:.65;font-size:12px;max-width:94vw;text-align:center}
+body.render{padding:0;display:block;background:#000} body.render .bar,body.render .note{display:none} body.render canvas{height:auto;width:1080px;box-shadow:none;display:block}
+</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div class="bar"><button id="pp">▶ 재생</button><input id="sc" type="range" min="0" max="1" step="0.01" value="0"><span id="tt">0.00</span></div>
+<div class="note" id="note">data.js 를 불러오는 중…</div>
+<script>
+// ───────── 공통: 데이터 파일 불러오기 ─────────
+const Q = new URLSearchParams(location.search);
+const RENDER = Q.has('render') || navigator.webdriver || window.parent !== window;
+if (RENDER) document.body.classList.add('render');
+const dataFile = (n => (n && /^[\w\-.가-힣/]+\.js$/.test(n) && !n.includes('..') && !n.startsWith('/')) ? n : 'data.js')(Q.get('data'));
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' 을(를) 찾지 못함')); document.head.appendChild(s); }); }
+
+const c = document.getElementById('c'), x = c.getContext('2d'), W = 1080, H = 1920;
+const FONT = '"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+let D, COL, IT = [], N = 0, BEAT = .5, DUR = 1, REV = [], T_BOARD = 0, T_END = 0, T_BRIDGE = 0, T_SHOP = 0, T_AD = 1e9, S0 = 1, S1 = 1, DEC = 0, SHORTENED = 0;
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), seg = (t, a, b) => clamp((t - a) / (b - a)), lerp = (a, b, k) => a + (b - a) * k;
+const eio = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2, eo4 = k => 1 - Math.pow(1 - k, 4);
+const bump = (t, t0, amt = .08) => t >= t0 ? 1 + amt * Math.exp(-(t - t0) * 12) : 1;
+function txt(s, X, Y, size, { w = 800, col = COL.ink, a = 1, align = 'center', base = 'middle' } = {}) {
+  if (a <= 0 || s === '' || s == null) return; x.save(); x.globalAlpha *= a; x.font = `${w} ${size}px ${FONT}`; x.textAlign = align; x.textBaseline = base; x.fillStyle = col; x.fillText(String(s), X, Y); x.restore(); }
+function tw(s, size, w = 800) { x.save(); x.font = `${w} ${size}px ${FONT}`; const v = x.measureText(String(s)).width; x.restore(); return v; }
+const fit = (s, maxW, max, w = 800) => Math.min(max, max * maxW / Math.max(1, tw(s, max, w)));
+const rr = (X, Y, w, h, r, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, Math.max(0, w), h, r); x.fill(); };
+function wrap(s, size, maxW, w = 800) {
+  const out = []; let line = '';
+  for (const word of String(s || '').split(' ')) { const cand = line ? line + ' ' + word : word;
+    if (tw(cand, size, w) <= maxW || !line) line = cand; else { out.push(line); line = word; }
+    while (tw(line, size, w) > maxW && line.length > 1) { let k = line.length - 1; while (k > 1 && tw(line.slice(0, k), size, w) > maxW) k--; out.push(line.slice(0, k)); line = line.slice(k); } }
+  if (line) out.push(line); return out; }
+const fmt = v => Number(v).toLocaleString('ko-KR', { minimumFractionDigits: DEC, maximumFractionDigits: DEC });
+const withUnit = v => D.unitBefore ? D.unit + fmt(v) : fmt(v) + (D.unit || '');
+const tick = v => { const s = Number(+v.toPrecision(6)).toLocaleString('ko-KR'); return D.unitBefore ? D.unit + s : s + (D.unit || ''); };   // 눈금 글자는 필요한 자리까지만
+
+// ───────── 자리 ─────────
+const BOARD_TOP = 330, BOARD_BOT = 1450, NOTE_Y = 1520, SRC_Y = 1610, X_RANK = 84, X_COL = 160, BAR_W = 870;
+let RH = 110, NAME_SIZE = 40, BAR_H = 44;
+// 이름 칸: 자료 표기를 그대로 쓰고, 넘치면 ① 글자를 줄이고(최소 minName) ② data 의 short 를 쓰고 ③ 그래도 넘치면 끝을 «…»로
+function nameFor(it) { const maxW = BAR_W; let s = String(it.name), size = fit(s, maxW, NAME_SIZE, 700);
+  if (size < (D.minName || 28)) { if (it.short) { s = String(it.short); size = fit(s, maxW, NAME_SIZE, 700); } }
+  if (size < (D.minName || 28)) { size = D.minName || 28; while (s.length > 2 && tw(s + '…', size, 700) > maxW) s = s.slice(0, -1); s += '…'; it._cut = true; }
+  return { s, size }; }
+
+const scaleAt = t => lerp(S0, S1, eio(seg(t, REV[0] + 2 * BEAT - .5, REV[0] + 2 * BEAT)));   // 1위가 눈금을 넘어선 뒤 두 박 뒤에 눈금이 다시 맞춰짐(박에 도착)
+function niceStep(v) { const p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+function curRank(t) { for (let i = 0; i < N; i++) if (t >= REV[i] - BEAT) return i; return -1; }   // 0 = 1위
+
+function board(t, alpha) {
+  const sc = scaleAt(t), cur = curRank(t), ended = t >= T_END;
+  x.save(); x.globalAlpha = alpha;
+  // 눈금선
+  const step = niceStep(sc / 4);
+  for (let k = 1; k * step < sc * 1.02; k++) { const gx = X_COL + k * step / sc * BAR_W; if (gx > 1046) break; const a = seg(t, T_BOARD, T_BOARD + BEAT);
+    x.save(); x.globalAlpha *= a; x.strokeStyle = 'rgba(20,24,29,.13)'; x.lineWidth = 2; x.setLineDash([4, 8]); x.beginPath(); x.moveTo(gx, BOARD_TOP - 10); x.lineTo(gx, BOARD_TOP + N * RH); x.stroke(); x.restore();
+    if (gx + tw(tick(k * step), 24, 700) / 2 < W - 8) txt(tick(k * step), gx, BOARD_TOP - 34, 24, { w: 700, col: COL.dim, a }); }   // 화면 밖으로 나가는 눈금 글자는 생략
+  for (let i = N - 1; i >= 0; i--) { const it = IT[i], R = REV[i], y = BOARD_TOP + i * RH, on = t >= R - BEAT, shown = seg(t, T_BOARD + (N - 1 - i) * .0625, T_BOARD + (N - 1 - i) * .0625 + .15);
+    x.save(); x.globalAlpha *= shown * (on && !ended && cur !== i ? .72 : 1);
+    if (i === cur && !ended) rr(30, y + 4, 1020, RH - 8, 18, 'rgba(255,255,255,.95)');
+    const yc = y + RH / 2, ny = yc - BAR_H / 2 - 6, by = yc + RH * .1;
+    txt(String(it.rank ?? i + 1), X_RANK, yc, Math.min(64, RH * .5) * (on ? bump(t, R, .2) : 1), { w: 900, col: on ? (i === 0 ? COL.accent : COL.ink) : COL.dim });
+    if (t >= R) { const { s, size } = it._name; txt(s, X_COL, ny - NAME_SIZE * .45, size * bump(t, R, .06), { w: 700, align: 'left' }); }
+    else { x.save(); x.strokeStyle = COL.dim; x.lineWidth = 3; x.setLineDash([6, 8]); x.beginPath(); x.roundRect(X_COL, ny - NAME_SIZE * .95, 120, NAME_SIZE * 1.0, 10); x.stroke(); x.restore(); txt('?', X_COL + 60, ny - NAME_SIZE * .45, NAME_SIZE * .8, { col: COL.dim }); }
+    // 막대: 공개 박 한 박 전에 출발해 박에 도착. 값 숫자도 같은 박에 멈춘다.
+    if (on) { const p = eo4(seg(t, R - BEAT, R)), len = Math.max(6, it.value / sc * BAR_W) * p, lab = t >= R ? withUnit(it.value) : withUnit(it.value * p);
+      x.save(); x.beginPath(); x.rect(X_COL - 4, by - BAR_H, W, BAR_H * 2); x.clip();
+      rr(X_COL, by - BAR_H / 2, len, BAR_H, BAR_H / 2, i === 0 ? COL.accent : COL.bar); x.restore();
+      const ls = Math.min(32, BAR_H * .7), lw = tw(lab, ls, 800);
+      if (p < .15) {}   // 출발 직후에는 값 글자를 숨긴다(«0» 이 먼저 보이지 않게)
+      else if (Math.min(len, W - X_COL) > lw + 40) txt(lab, Math.min(X_COL + len, W - 10) - 20, by + 1, ls, { col: '#fff', align: 'right' });
+      else txt(lab, X_COL + len + 14, by + 1, ls, { align: 'left' }); }
+    x.restore(); }
+  x.restore();
+}
+
+function render(t) {
+  t = clamp(t, 0, DUR - 1e-4);
+  x.fillStyle = COL.bg; x.fillRect(0, 0, W, H);
+  // 위: 제목 · 부제(시점)
+  txt(D.title, 540, 130, fit(D.title, 980, 76, 900), { w: 900 });
+  const sub = D.subtitle || D.period; if (sub) txt(sub, 540, 215, fit(sub, 960, 38, 700), { w: 700, col: COL.dim });
+  const inAd = D.ad && t >= T_BRIDGE;
+  // 0초: 질문 한 줄
+  if (t < T_BOARD + BEAT && D.question) { const a = 1 - seg(t, T_BOARD - .1, T_BOARD + .2), ls = wrap(D.question, 92, 940, 900).slice(0, 3);
+    ls.forEach((l, k) => txt(l, 540, 860 + (k - (ls.length - 1) / 2) * 120, 92 * bump(t, 0, .1), { w: 900, a })); }
+  if (!inAd || t < T_BRIDGE + BEAT) board(t, inAd ? 1 - seg(t, T_BRIDGE, T_BRIDGE + BEAT) : seg(t, T_BOARD - .2, T_BOARD));
+  // 항목 한 줄(자료에 있는 사실만) · 끝 질문
+  if (!inAd) { const cur = curRank(t); let line = '';
+    if (t >= T_END) line = D.ending || ''; else if (cur >= 0 && t >= REV[cur]) line = IT[cur].note || '';
+    wrap(line, 44, 960, 700).slice(0, 2).forEach((l, k) => txt(l, 540, NOTE_Y + k * 58, 44, { w: 700, col: COL.ink })); }
+  if (inAd) adScenes(t);
+  // 출처 한 줄: 처음부터(광고면 넘어가는 장면 끝까지). 맨 아래 가장자리는 플랫폼 버튼 자리라 비운다.
+  if (!D.ad || t < T_SHOP) { const ls = wrap(D.source, 28, 980, 400).slice(0, 3); ls.forEach((l, k) => txt(l, 540, SRC_Y + k * 38, 28, { w: 400, col: COL.dim })); }
+  // 광고 표시 · 가상 고지: 가게 이름이 처음 나오는 때부터 끝까지
+  if (D.ad && t >= T_AD) { const lab = D.ad.label || '광고', w = tw(lab, 38, 900) + 44; rr(36, 30, w, 62, 14, 'rgba(20,22,26,.86)'); txt(lab, 36 + w / 2, 61, 38, { w: 900, col: '#fff' });
+    const ls = wrap(D.ad.notice || '', 30, 980, 700).slice(0, 3); if (ls.length) { rr(0, 1700 - 26 - ls.length * 40, W, 26 + ls.length * 40, 0, 'rgba(20,22,26,.86)'); ls.forEach((l, k) => txt(l, 540, 1700 - 6 - (ls.length - k) * 40 + 20, 30, { col: '#fff' })); } }
+}
+
+// 광고 장면(선택): 넘어가는 문장 → 가게 장면. 가격 · 할인 · 후기 · 판매량을 그리는 칸은 없다.
+function adScenes(t) { const A = D.ad;
+  if (t < T_SHOP) { const u = t - T_BRIDGE, ls = wrap(A.bridge || '', 76, 940, 900).slice(0, 5);
+    ls.forEach((l, k) => { const t0 = BEAT + k * BEAT; if (u >= t0) txt(l, 540, 860 + (k - (ls.length - 1) / 2) * 104, 76 * bump(u, t0, .08), { w: 900 }); }); return; }
+  const u = t - T_SHOP;
+  txt(A.name, 540, 520, fit(A.name, 940, 130, 900) * bump(u, 0, .1), { w: 900, col: COL.accent });
+  wrap(A.intro || '', 44, 940, 700).slice(0, 2).forEach((l, k) => txt(l, 540, 660 + k * 58, 44, { w: 700, a: seg(u, BEAT, BEAT + .1) }));
+  (A.bundles || []).slice(0, 3).forEach((b, k) => { const t0 = 2 * BEAT + k * 2 * BEAT; if (u < t0) return; const y = 800 + k * 250, s = bump(u, t0, .05);
+    x.save(); x.translate(540, y + 105); x.scale(s, s); rr(-470, -105, 940, 210, 24, '#fff'); x.restore();
+    txt(b.title, 110, y + 60, fit(b.title, 820, 46, 900), { w: 900, align: 'left', col: COL.accent });
+    txt((b.things || []).join('  ·  '), 110, y + 140, fit((b.things || []).join('  ·  '), 860, 40, 700), { w: 700, align: 'left' }); }); }
+
+// ───────── 재생기(파일을 직접 열었을 때) ─────────
+const sc = document.getElementById('sc'), pp = document.getElementById('pp'), tt = document.getElementById('tt'), note = document.getElementById('note');
+let playing = false, wall = 0, from = 0;
+function draw(t) { render(t); sc.value = t; tt.textContent = t.toFixed(2); const r = curRank(t);
+  note.textContent = `${r >= 0 ? (IT[r].rank ?? r + 1) + '위 공개 중 · ' : ''}${N}개 항목 · 박 ${BEAT}s${SHORTENED ? ` · 줄인 이름 ${SHORTENED}개(data 의 short 칸 확인)` : ''} · 스페이스 = 재생/정지`; }
+function loop() { if (!playing) return; const t = from + (performance.now() - wall) / 1000; if (t >= DUR) { playing = false; pp.textContent = '▶ 재생'; draw(DUR - .001); return; } draw(t); requestAnimationFrame(loop); }
+function toggle() { if (playing) { playing = false; pp.textContent = '▶ 재생'; return; } from = +sc.value >= DUR - .05 ? 0 : +sc.value; wall = performance.now(); playing = true; pp.textContent = '■ 정지'; loop(); }
+pp.onclick = toggle; sc.oninput = () => { playing = false; pp.textContent = '▶ 재생'; draw(+sc.value); };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
+
+(async () => {
+  try { await loadScript(dataFile); } catch (e) { note.textContent = e.message; return; }
+  D = window.DATA; BEAT = 60 / (D.bpm || 120);
+  COL = Object.assign({ bg: '#f4f2ec', ink: '#14181d', dim: '#8f959d', bar: '#5b6675', accent: '#e4572e' }, D.colors || {});
+  IT = D.items.slice().sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)); N = IT.length;   // 0 = 1위
+  DEC = D.decimals ?? Math.max(0, ...IT.map(it => (String(it.value).split('.')[1] || '').length));
+  RH = Math.min(140, (BOARD_BOT - BOARD_TOP) / N); NAME_SIZE = Math.min(50, RH * .38); BAR_H = Math.min(52, RH * .36);
+  const allText = [D.title, D.subtitle, D.period, D.question, D.ending, D.source, D.unit, IT.map(i => [i.name, i.short, i.note]), D.ad ? [D.ad.label, D.ad.notice, D.ad.bridge, D.ad.name, D.ad.intro, (D.ad.bundles || []).map(b => [b.title, b.things])] : []].flat(4).filter(Boolean).join('') + '0123456789,.?…·';
+  try { await Promise.race([Promise.all([400, 700, 800, 900].map(w => document.fonts.load(`${w} 40px "Noto Sans KR"`, allText))), new Promise(r => setTimeout(r, 5000))]); } catch (e) {}
+  IT.forEach(it => it._name = nameFor(it)); SHORTENED = IT.filter(it => it._cut).length;
+  if (SHORTENED) console.warn('이름이 길어 끝을 줄인 항목:', IT.filter(it => it._cut).map(it => it.name));
+  // 시각표(박 격자): 질문 → 표 → 끝 순위부터 공개(아래 순위는 짧게, 위 순위는 길게, 1위 앞에 뜸) → 끝 질문
+  const B = Object.assign({ question: 4, normal: 2, top3: 3, first: 4, end: 6, bridge: 6, shop: 10 }, D.beats || {});
+  T_BOARD = B.question * BEAT; let tc = T_BOARD + BEAT; REV = new Array(N);
+  for (let i = N - 1; i >= 0; i--) { tc += (i === 0 ? B.first : i < 3 ? B.top3 : B.normal) * BEAT; REV[i] = tc; }
+  T_END = REV[0] + B.end / 2 * BEAT; DUR = REV[0] + B.end * BEAT;
+  S0 = (N > 1 ? Math.max(...IT.slice(1).map(i => i.value)) : IT[0].value) / .92; S1 = Math.max(...IT.map(i => i.value)) / .92;
+  if (D.ad) { T_BRIDGE = DUR; T_SHOP = T_BRIDGE + B.bridge * BEAT; DUR = T_SHOP + B.shop * BEAT; T_AD = (D.ad.bridge || '').includes(D.ad.name) ? T_BRIDGE : T_SHOP; }   // 가게 이름이 넘어가는 문장에 있으면 그 장면부터 광고 표시
+  window.DURATION = DUR; window.REVEAL = IT.map((it, i) => ({ rank: it.rank ?? i + 1, t: REV[i] })); window.render = render; sc.max = DUR;
+  draw(+(Q.get('t') || 0)); window.READY = true;
+})();
+</script></body></html>

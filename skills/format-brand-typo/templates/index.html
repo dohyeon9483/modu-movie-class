@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>글자 중심 회사 소개 틀</title>
+<!--
+  글자 중심 회사 소개 틀 (세로 1080×1920). 사진 · 로고 이미지 없이 글자 · 띠 · 도트만. 내용은 같은 폴더의 data.js 에서만 읽는다.
+  - 박자: data.bpm. 0초부터 박 격자가 있고, 장면 경계는 전부 박 위. 움직이는 동작은 박 직전에 출발해 박에 «도착»한다.
+  - 색: 무채색 바탕 두 가지(data.bg) + 강조색 하나(data.accent). 강조색은 한 화면에 한 군데.
+  - window.render(t) · window.DURATION · window.READY · window.BEAT · window.SCENES(장면별 시작 시각)
+  - 박 확인용 소리(킥 = 박, 작은 소리 = 반 박)를 코드로 만들어 같이 재생한다. 편집실에는 window.AUDIO 로 넘긴다.
+  - 다른 데이터로 보기: index.html?data=다른파일.js · 화면만: index.html?render
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css?family=Anton%7CBlack+Han+Sans%7CNoto+Sans+KR:500,900&display=swap" rel="stylesheet">
+<style>
+html,body{height:100%}
+body{margin:0;background:#101012;color:#ddd;font:14px/1.4 sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box}
+canvas{height:calc(100vh - 110px);aspect-ratio:9/16;background:#000;box-shadow:0 0 0 1px #333}
+.bar{display:flex;gap:10px;align-items:center;width:min(560px,94vw)} input{flex:1} button{padding:6px 14px;font:inherit} a{color:#9ad}
+.note{opacity:.65;font-size:12px;max-width:94vw;text-align:center}
+body.render{padding:0;display:block;background:#000} body.render .bar,body.render .note{display:none} body.render canvas{height:auto;width:1080px;box-shadow:none;display:block}
+</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div class="bar"><button id="pp">▶ 재생</button><input id="sc" type="range" min="0" max="1" step="0.01" value="0"><span id="tt">0.00</span><a id="dl" download="beat-click.wav" hidden>박 소리 wav</a></div>
+<div class="note" id="note">data.js 를 불러오는 중…</div>
+<script>
+// ───────── 공통: 데이터 파일 불러오기 ─────────
+const Q = new URLSearchParams(location.search);
+const RENDER = Q.has('render') || navigator.webdriver || window.parent !== window;
+if (RENDER) document.body.classList.add('render');
+const dataFile = (n => (n && /^[\w\-.가-힣/]+\.js$/.test(n) && !n.includes('..') && !n.startsWith('/')) ? n : 'data.js')(Q.get('data'));
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' 을(를) 찾지 못함')); document.head.appendChild(s); }); }
+
+const c = document.getElementById('c'), x = c.getContext('2d'), W = 1080, H = 1920;
+let D, BEAT = .5, DUR = 1, SC = [], K = '#0a0a0d', CR = '#f3efe6', AC = '#2f6bff', KR = 'Black Han Sans', EN = 'Anton', BODY = 'Noto Sans KR';
+const WHITE = '#ffffff';
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), seg = (t, a, b) => clamp((t - a) / (b - a)), lerp = (a, b, k) => a + (b - a) * k;
+const eo = k => 1 - Math.pow(1 - k, 3), eio = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+// 박 tb 에 «도착»: tb 보다 d 초 앞에서 가속하며 출발해 tb 에 끝난다(0→1)
+const pre = (u, tb, d = .14) => Math.pow(seg(u, tb - d, tb), 2);
+// 도착한 순간 살짝 튀었다 가라앉음
+const pop = (u, tb, amt = .06) => u >= tb ? 1 + amt * Math.exp(-(u - tb) * 12) : 1;
+const isEN = s => /^[\x00-\x7F]*$/.test(s);
+const fontOf = s => isEN(s) ? EN : KR;
+function font(size, f, w) { x.font = `${w || ''} ${size}px "${f}"`; }
+// 글자 그리기. base 'ink' = 실제 글자 덩어리의 세로 가운데를 Y 에 맞춤
+function txt(s, X, Y, size, o = {}) {
+  const { f = fontOf(String(s)), w = '', col = WHITE, a = 1, align = 'center', stroke = 0, ls = 0, sx = 1, sy = 1, base = 'ink', ref } = o;
+  if (a <= 0 || !s) return; s = String(s);
+  x.save(); x.globalAlpha *= a; x.translate(X, Y); x.scale(sx, sy); font(size, f, w); x.textAlign = align; x.letterSpacing = ls + 'px';
+  let dy = 0; if (base === 'ink') { x.textBaseline = 'alphabetic'; const m = x.measureText(ref || s); dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2; } else x.textBaseline = base;
+  if (stroke) { x.lineWidth = stroke; x.lineJoin = 'round'; x.strokeStyle = col; x.strokeText(s, 0, dy); } else { x.fillStyle = col; x.fillText(s, 0, dy); }
+  x.restore(); }
+function tw(s, size, f = fontOf(String(s)), w = '', ls = 0) { x.save(); font(size, f, w); x.letterSpacing = ls + 'px'; const v = x.measureText(String(s)).width; x.restore(); return v; }
+const fit = (s, maxW, max = 1e9, f = fontOf(String(s)), w = '') => Math.min(max, 100 * maxW / Math.max(1, tw(s, 100, f, w)));
+const bg = col => { x.fillStyle = col; x.fillRect(0, 0, W, H); };
+const box = (X, Y, w, h, col) => { x.fillStyle = col; x.fillRect(X, Y, w, h); };
+// {강조} 표시 → [글자, 강조?] 조각
+const parts = s => { const out = []; let em = false, cur = ''; for (const ch of String(s)) { if (ch === '{' || ch === '}') { if (cur) out.push([cur, em]); cur = ''; em = ch === '{'; } else cur += ch; } if (cur) out.push([cur, em]); return out; };
+const plain = s => String(s || '').replace(/[{}]/g, '');
+
+// ───────── LED 도트(숫자 · 글자를 점으로 찍기) ─────────
+const LEDC = {};
+function ledGrid(s, rows, f) { const key = s + '|' + rows + '|' + f; if (LEDC[key]) return LEDC[key];
+  const o = document.createElement('canvas'), q = o.getContext('2d'); q.font = `${rows * 1.15}px "${f}"`; const w = Math.ceil(q.measureText(s).width) + 2;
+  o.width = w; o.height = rows; q.font = `${rows * 1.15}px "${f}"`; q.fillStyle = '#fff'; q.textBaseline = 'middle'; q.fillText(s, 1, rows / 2 + 1);
+  const d = q.getImageData(0, 0, w, rows).data, g = new Uint8Array(w * rows); for (let i = 0; i < w * rows; i++) g[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+  return LEDC[key] = { g, w, rows }; }
+function ledDraw(G, cx, cy, Dt, col, cols, glow) { const { g, w, rows } = G, X0 = cx - cols * Dt / 2, Y0 = cy - rows * Dt / 2, off = Math.floor((w - cols) / 2), R = Dt * .38;
+  x.save(); x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath();
+  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) { const sc = k + off; if (sc >= 0 && sc < w && g[r * w + sc]) continue; const X = X0 + k * Dt + Dt / 2, Y = Y0 + r * Dt + Dt / 2; x.moveTo(X + R, Y); x.arc(X, Y, R, 0, 7); } x.fill();
+  x.fillStyle = col; if (glow) { x.shadowColor = col; x.shadowBlur = glow; } x.beginPath();
+  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) { const sc = k + off; if (!(sc >= 0 && sc < w && g[r * w + sc])) continue; const X = X0 + k * Dt + Dt / 2, Y = Y0 + r * Dt + Dt / 2; x.moveTo(X + R, Y); x.arc(X, Y, R, 0, 7); } x.fill(); x.restore(); }
+
+// stack: 줄마다 시작 박. 한 글자 = 16분음표(¼박)라서 글자 수만큼 박을 쓰고 한 박 머문 뒤 다음 줄(beatsPerLine 을 주면 그 값)
+function stackStarts(o, B) { let acc = 0; return (o.lines || []).map(l => { const v = acc; acc += (o.beatsPerLine || Math.ceil(plain(l).length / 4) + 1) * B; return v; }); }
+const stackBeats = o => Math.round(stackStarts(Object.assign({}, o, { lines: [...(o.lines || []), ''] }), 1).pop());
+
+// ───────── 장면 종류 (u = 장면 안 시각, B = 한 박, o = data 의 장면) ─────────
+// 효과 목록에서 고르지 말고 문장의 뜻에 맞는 동작을 고른다. 맞는 것이 없으면 words(한 박에 한 낱말)로.
+const SCENE = {
+  // 한 단어 = 한 화면. 박마다 낱말이 바뀌고 판 색이 뒤집힌다. accent: 강조색을 쓸 낱말 번호(하나만)
+  words(o, u, B) { const ws = o.words || [], i = Math.min(ws.length - 1, Math.floor(u / B + 1e-6)), t0 = i * B, dark = (i + (o.startLight ? 1 : 0)) % 2 === 0;
+    bg(dark ? K : CR); const s = ws[i], k = eo(seg(u, t0, t0 + .12));
+    txt(s, W / 2, H / 2, fit(s, 940, 460) * lerp(1.18, 1, k), { col: i === o.accent ? AC : dark ? WHITE : K }); },
+  // 자란다: 글자가 박마다 세로로 늘어난다(박에 도착). sub 는 마지막 박에
+  grow(o, u, B) { bg(K); const s = o.text, sz = fit(s, 880, 600), steps = [1, 1.5, 2.1, 2.8], BOT = 1500;
+    const i = Math.min(3, Math.floor(u / B)), nx = Math.min(3, i + 1), sy = lerp(steps[i], steps[nx], nx > i ? pre(u, nx * B) : 0) * pop(u, i * B);
+    x.save(); x.fillStyle = 'rgba(255,255,255,.3)'; for (let y = BOT; y > 320; y -= 60) x.fillRect(44, y - 2, (BOT - y) % 300 === 0 ? 44 : 22, 4); x.restore();
+    txt(s, W / 2 + 30, BOT, sz, { col: WHITE, base: 'alphabetic', sy });
+    if (o.sub) txt(o.sub, W / 2, 1650, fit(o.sub, 900, 64, BODY, 900), { f: BODY, w: 900, col: AC, a: seg(u, 3 * B - .02, 3 * B + .06) }); },
+  // A 가 아니라 B: A 에 줄이 그어지고(박에 도착) → 판이 뒤집히며 가운데 말 → B 가 크게
+  notbut(o, u, B) {
+    if (u < 2 * B) { bg(CR); const sz = fit(o.a, 900, 520); txt(o.a, W / 2, H / 2, sz * lerp(1.15, 1, eo(seg(u, 0, .12))) * pop(u, B, .05), { col: K });
+      const bw = 1000 * pre(u, B, .16); x.save(); x.translate(40, H / 2 + 20); x.rotate(-.06); box(0, -26, bw, 52, AC); x.restore(); return; }
+    if (u < 3 * B) { bg(K); txt(o.mid, W / 2, H / 2, fit(o.mid, 900, 240) * lerp(1.2, 1, eo(seg(u, 2 * B, 2 * B + .12))), { col: WHITE }); return; }
+    bg(CR); txt(o.b, W / 2, H / 2, fit(o.b, 920, 560) * lerp(1.2, 1, eo(seg(u, 3 * B, 3 * B + .12))), { col: AC }); },
+  // 수가 많다: LED 도트 숫자가 올라가다 박에 멈춘다. label 은 멈춘 다음 박에
+  count(o, u, B) { bg('#070708'); const stopAt = (o.stopBeat || 3) * B, v = Math.round(o.value * eio(seg(u, B - .14, stopAt))), s = (o.prefix || '') + v.toLocaleString('en-US') + (o.suffix || '');
+    const full = (o.prefix || '') + Number(o.value).toLocaleString('en-US') + (o.suffix || ''), ROWS = 40, G = ledGrid(s, ROWS, EN), Gf = ledGrid(full, ROWS, EN), cols = Gf.w + 4, Dt = Math.min(26, 1000 / cols);
+    ledDraw(G, W / 2, 860, Dt * pop(u, stopAt, .04), u >= stopAt ? AC : '#d9d9d9', cols, u >= stopAt ? 22 : 0);
+    if (o.label) txt(o.label, W / 2, 1320, fit(o.label, 900, 80, BODY, 900), { f: BODY, w: 900, col: WHITE, a: seg(u, stopAt + B - .02, stopAt + B + .06) }); },
+  // 여러 개가 쌓였다: 줄이 한 글자씩(16분음표 간격) 찍히며 쌓이고, 지난 줄은 외곽선이 된다. {강조} 는 강조색
+  stack(o, u, B) { bg(K); const L = o.lines || [], gapY = 40, ST = stackStarts(o, B);
+    const rows = L.map(l => { const p = plain(l), size = fit(p, 960, 260); return { ps: parts(l), p, size, h: size * 1.0 }; });
+    const tot = rows.reduce((a, r) => a + r.h, 0) + gapY * (rows.length - 1); let y = H / 2 - tot / 2;
+    rows.forEach((r, j) => { const t0 = ST[j], cy = y + r.h / 2; y += r.h + gapY; if (u < t0 - .001) return;
+      const n = Math.floor((u - t0) / (B / 4) + 1e-6) + 1, old = j < rows.length - 1 && u >= ST[j + 1], total = tw(r.p, r.size); let X = W / 2 - total / 2, left = n;
+      for (const [s, em] of r.ps) { const sub = s.slice(0, Math.max(0, left)); left -= s.length;
+        txt(sub, X, cy, r.size, { align: 'left', col: em && !old ? AC : old ? 'rgba(255,255,255,.55)' : WHITE, stroke: old ? 3 : 0, ref: r.p }); X += tw(s, r.size); } }); },
+  // 마음껏 · 자유롭게: 자간이 박마다 벌어진다(박에 도착)
+  spread(o, u, B) { bg(CR); const s = o.text, steps = [0, .12, .28, .5], i = Math.min(3, Math.floor(u / B)), nx = Math.min(3, i + 1);
+    const em = lerp(steps[i], steps[nx], nx > i ? pre(u, nx * B) : 0), size = Math.min(fit(s, 960, 340), 960 / Math.max(1, tw(s, 1) + .5 * (s.length - 1)));
+    txt(s, W / 2 + em * size / 2, H / 2, size * pop(u, i * B, .04), { col: K, ls: em * size });
+    if (o.sub) txt(o.sub, W / 2, H / 2 + size * .9, fit(o.sub, 900, 56, BODY, 900), { f: BODY, w: 900, col: K, a: seg(u, 2 * B - .02, 2 * B + .06) }); },
+  // 끝: 이름 · 슬로건 · 주소만 작게, 조용하게
+  end(o, u, B) { bg(o.light ? CR : K); const col = o.light ? K : WHITE;
+    txt(o.name, W / 2, 860, fit(o.name, 860, 150) * pop(u, 0, .05), { col });
+    if (o.slogan) txt(o.slogan, W / 2, 1010, fit(o.slogan, 900, 48, BODY, 500), { f: BODY, w: 500, col, a: seg(u, B - .02, B + .1) });
+    if (o.url) txt(o.url, W / 2, 1100, 36, { f: BODY, w: 500, col: AC, a: seg(u, 2 * B - .02, 2 * B + .1) }); },
+};
+
+function curScene(t) { let i = 0; while (i + 1 < SC.length && t >= SC[i + 1].t0) i++; return i; }
+function render(t) { t = clamp(t, 0, DUR - 1e-4); const i = curScene(t), s = SC[i]; (SCENE[s.o.type] || SCENE.words)(s.o, t - s.t0, BEAT); }
+
+// ───────── 박 확인용 소리(코드 합성, 내려받는 파일 없음) ─────────
+async function buildClick() {
+  const sr = 44100, n = Math.ceil(DUR * sr), ac = new OfflineAudioContext(1, n, sr), out = ac.createGain(); out.gain.value = .8; out.connect(ac.destination);
+  const kick = (t, v) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + .12); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .18); o.connect(g); g.connect(out); o.start(t); o.stop(t + .2); };
+  const nb = ac.createBuffer(1, sr * .05, sr), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
+  const hat = (t, v) => { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = nb; f.type = 'highpass'; f.frequency.value = 7000; g.gain.value = v; s.connect(f); f.connect(g); g.connect(out); s.start(t); };
+  const starts = new Set(SC.map(s => Math.round(s.t0 / BEAT)));
+  for (let b = 0; b * BEAT < DUR - .01; b++) { kick(b * BEAT, starts.has(b) ? .9 : .5); hat(b * BEAT + BEAT / 2, .12); }
+  return ac.startRendering(); }
+function toWav(buf) { const d = buf.getChannelData(0), n = d.length, ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab), w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, buf.sampleRate, true); v.setUint32(28, buf.sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, clamp(d[i], -1, 1) * 32767, true); return new Blob([ab], { type: 'audio/wav' }); }
+
+// ───────── 재생기(파일을 직접 열었을 때) — 스피커 지연만큼 그림을 늦춘다 ─────────
+const sc = document.getElementById('sc'), pp = document.getElementById('pp'), tt = document.getElementById('tt'), note = document.getElementById('note');
+let playing = false, actx = null, zero = 0, LAT = 0, ABUF = null, wall = 0, from = 0;
+function draw(t) { render(t); sc.value = t; tt.textContent = t.toFixed(2); const i = curScene(t), b = t / BEAT;
+  note.textContent = `장면 ${i + 1}/${SC.length} · ${SC[i].o.type} · ${b.toFixed(2)}박(${D.bpm || 120}BPM) · 스페이스 = 재생/정지`; }
+function now() { return actx ? Math.max(0, actx.currentTime - zero - LAT) : from + (performance.now() - wall) / 1000; }
+function loop() { if (!playing) return; const t = now(); if (t >= DUR) { stop(); draw(DUR - .001); return; } draw(t); requestAnimationFrame(loop); }
+function stop() { playing = false; pp.textContent = '▶ 재생'; if (actx) { actx.close(); actx = null; } }
+function toggle() { if (playing) return stop(); from = +sc.value >= DUR - .05 ? 0 : +sc.value; wall = performance.now(); playing = true; pp.textContent = '■ 정지';
+  if (ABUF) { actx = new AudioContext(); LAT = actx.outputLatency || actx.baseLatency || 0; const src = actx.createBufferSource(); src.buffer = ABUF; src.connect(actx.destination); const at = actx.currentTime + .06; src.start(at, from); zero = at - from; }
+  loop(); }
+pp.onclick = toggle; sc.oninput = () => { stop(); draw(+sc.value); };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
+
+(async () => {
+  try { await loadScript(dataFile); } catch (e) { note.textContent = e.message; return; }
+  D = window.DATA; BEAT = 60 / (D.bpm || 120);
+  [K, CR] = D.bg || [K, CR]; AC = D.accent || AC; if (D.fonts) { KR = D.fonts.kr || KR; EN = D.fonts.en || EN; BODY = D.fonts.body || BODY; }
+  // 장면 표: 길이는 박 수(정수)로만 → 장면 경계가 전부 박 위에 놓인다
+  let acc = 0; SC = D.scenes.map(o => { const beats = Math.max(1, Math.round(o.beats || (o.words ? o.words.length : o.type === 'stack' ? stackBeats(o) : 4))), s = { o, t0: acc * BEAT, beats }; acc += beats; return s; });
+  DUR = acc * BEAT; window.DURATION = DUR; window.BEAT = BEAT; window.SCENES = SC.map(s => ({ type: s.o.type, t: s.t0, beats: s.beats })); window.render = render; sc.max = DUR;
+  // 글꼴: 쓰는 글자를 전부 넘겨 미리 불러온다(몇 글자만 다른 글꼴로 찍히는 것 방지)
+  const all = plain(JSON.stringify(D.scenes)) + '0123456789,';
+  try { await Promise.race([Promise.all([`40px "${KR}"`, `40px "${EN}"`, `500 40px "${BODY}"`, `900 40px "${BODY}"`].map(f => document.fonts.load(f, all))), new Promise(r => setTimeout(r, 5000))]); } catch (e) {}
+  if (D.click !== false) { try { ABUF = await buildClick(); const url = URL.createObjectURL(toWav(ABUF)); window.AUDIO = url; const dl = document.getElementById('dl'); dl.href = url; dl.hidden = false; } catch (e) { console.warn('박 소리를 만들지 못함', e); } }
+  draw(+(Q.get('t') || 0)); window.READY = true;
+})();
+</script></body></html>

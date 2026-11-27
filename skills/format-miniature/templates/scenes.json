@@ -1,0 +1,79 @@
+{
+  "_설명": "미니어처 쇼츠 장면표. 경로는 이 파일이 있는 폴더 기준. 값은 모두 예시다 — 대사 · 라벨 · 숫자는 사실 확인표에 있는 것만 넣는다. 그림 · 움직임은 생성 API 로 만들고, 이 파일의 line · label · big 은 assemble.py 가 코드로 얹는다.",
+  "project": "miniature-example",
+  "size": [1080, 1920],
+  "fps": 30,
+  "chars_per_second": 7,
+  "words_per_caption": 3,
+  "clip_audio": "low",
+  "font": "",
+  "style": {
+    "reference_image": "images/style_ref.png",
+    "image_sentence": "Hyperrealistic tabletop miniature diorama of (EXAMPLE SUBJECT). Tiny workers in orange safety vests, navy shirts and yellow hard hats. Macro photo, very shallow depth of field, warm cinematic light. Vertical 9:16. No text, letters, numbers, signs or watermark.",
+    "video_sentence_4s": "Keep the tabletop miniature diorama look, the same tiny workers and warm light from the start image. 4 seconds: gentle motion with the main action in the first 3 seconds, ending on a steady frame. Smooth, no cuts, no text, no letters, no watermark. Quiet ambient sound only, no music, no speech.",
+    "video_sentence_8s": "Keep the tabletop miniature diorama look, the same tiny workers and warm light from the start image. 8 seconds in three parts: 0-3s wide view with a slow camera drift, 3-6s slow push-in toward the action, 6-8s hold steady on the result so the clip can be cut anywhere. Smooth, no cuts, no text, no letters, no watermark. Quiet ambient sound only, no music, no speech."
+  },
+  "pilot": [1, 3],
+  "scenes": [
+    {
+      "n": 1,
+      "line": "예시 대사 1, 장소를 소개하는 한 문장",
+      "image_prompt": "(EXAMPLE) A wide tabletop diorama of the whole place seen from a high angle, a line of tiny workers walking in.",
+      "video_prompt": "(EXAMPLE) The camera drifts slowly over the diorama while the tiny workers keep walking.",
+      "clip_seconds": 4,
+      "label": "예시 라벨",
+      "big": "",
+      "image": "images/01.png",
+      "clip": "clips/01.mp4",
+      "voice": ""
+    },
+    {
+      "n": 2,
+      "line": "예시 대사 2, 지금 모습",
+      "image_prompt": "(EXAMPLE) A closer view of the finished place, tiny workers resting after work.",
+      "video_prompt": "(EXAMPLE) Slow push-in toward the resting workers.",
+      "clip_seconds": 4,
+      "label": "",
+      "big": "",
+      "image": "images/02.png",
+      "clip": "clips/02.mp4",
+      "voice": ""
+    },
+    {
+      "n": 3,
+      "line": "예시 대사 3, 반전이 되는 사실",
+      "image_prompt": "(EXAMPLE) Two tiny workers measure a tall wall with a yellow tape, a big object beside them for scale.",
+      "video_prompt": "(EXAMPLE) The workers pull the tape up the wall; the camera tilts up with it.",
+      "clip_seconds": 8,
+      "label": "",
+      "big": "예시 숫자",
+      "image": "images/03.png",
+      "clip": "clips/03.mp4",
+      "voice": ""
+    },
+    {
+      "n": 4,
+      "line": "예시 대사 4, 누가 무엇을 해서 바꿨나",
+      "image_prompt": "(EXAMPLE) Tiny workers with a toy crane lift a part into place.",
+      "video_prompt": "(EXAMPLE) The crane lifts slowly and sets the part down.",
+      "clip_seconds": 4,
+      "label": "예시 라벨 → 새 이름",
+      "big": "",
+      "image": "images/04.png",
+      "clip": "clips/04.mp4",
+      "voice": ""
+    },
+    {
+      "n": 5,
+      "line": "예시 대사 5, 지금으로 돌아와 맺는 문장",
+      "image_prompt": "(EXAMPLE) The same wide view as scene 1, now finished, warm evening light.",
+      "video_prompt": "(EXAMPLE) Very slow pull-back, holding steady at the end.",
+      "clip_seconds": 4,
+      "label": "",
+      "big": "",
+      "image": "images/05.png",
+      "clip": "clips/05.mp4",
+      "voice": ""
+    }
+  ]
+}

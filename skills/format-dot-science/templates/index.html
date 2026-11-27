@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>도트 과학 설명 — 틀</title>
+<!--
+  도트 + (선택) 투명 3D 과학 원리 설명 쇼츠의 빈 틀 (1080×1920)
+
+  약속(편집실 · 정지컷 · 렌더 도구가 이것만 본다)
+    window.render(t)  t 초의 화면을 그린다. 같은 t 면 언제 불러도 같은 화면(앞 프레임에 기대지 않는다).
+    window.DURATION   전체 길이(초) — 컷 길이를 DATA.timing 공식으로 계산해 더한 값.
+    window.READY      글꼴 · 3D 준비가 끝나면 true.
+    window.CUTS       컷 표(마디 · 종류 · 방식 · 글자 수 · 길이 · 시작 · 끝 · 자막) — storyboard.md 와 맞춰 볼 때 쓴다.
+
+  고치는 곳은 거의 DATA 하나다.
+    마디 = 질문 컷(?) → 설명 컷 2~4개 → 결론 컷(!). 앞 마디의 결론에서 다음 질문이 나온다.
+    컷 길이 = timing.look + (자막 글자 수 × timing.perChar) + timing.hold  (줄바꿈은 세지 않는다)
+  도트 그림은 DOT 해상도(기본 180×320)의 작은 캔버스에 그리고 정수 배율(×6)로 키운다(색을 섞지 않음).
+  3D 는 three.js(버전 고정 CDN)로 그린다. 파일을 더블클릭해 열면 3D 가 안 뜰 수 있다 → 로컬 서버로 연다.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d14; overflow: hidden; }
+  #view { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; image-rendering: pixelated; }
+  #ui { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+    padding: 10px 16px; background: rgba(0, 0, 0, .7); color: #fff; font: 14px sans-serif; }
+  #ui input { flex: 1; }
+  #ui button { font: inherit; padding: 4px 14px; }
+</style>
+</head>
+<body>
+<canvas id="view" width="1080" height="1920"></canvas>
+<div id="ui"><button id="play">재생</button><input id="bar" type="range" min="0" step="0.01" value="0"><span id="tc">0.0s</span></div>
+
+<script type="module">
+// ======================================================================
+// DATA — 여기만 고치면 된다. 문장은 전부 «예시»다. 실제 문장은 facts.md 에 있는 표현만.
+// ======================================================================
+const DATA = {
+  // 컷 길이 = 화면 보는 시간 + 글자 수 × 글자당 읽는 시간 + 다 읽고 머무는 시간. 자막 없는 컷은 noCaption
+  timing: { look: 0.6, perChar: 0.075, hold: 1.0, noCaption: 2.0 },
+  dot: { w: 180, h: 320 },                 // 도트 그림 해상도 — 1080×1920 을 정수로 나눈 값(×6)
+  // 도트 글꼴: 무료 글꼴 파일을 받아 fonts/ 에 두고 file 에 경로를 적는다(SKILL.md 의 링크 참고).
+  // 비워 두면 시스템 글꼴을 도트처럼 깎아서 쓴다.
+  font: { family: "DotFont", file: "" },
+  keyword: "",                             // 자막에서 이 낱말만 강조색(한 단어만)
+  colors: { bg: "#141a2c", floor: "#1d2540", text: "#ffffff", key: "#ffd84a", outline: "#06070c",
+            line: "#e9f0ff", glass: "#9fd6ff", warm: "#ff9a4a", cool: "#59b6ff" },
+  three: { use: true, pixel: 1 },          // 3D 컷 쓰기 · pixel 을 2~4 로 하면 3D 도 굵은 점으로
+  // 3D 속 부품(예시). pos 는 몸체 안 위치, label 은 이름표 글자
+  parts: {
+    A: { label: "예시 부품 A", pos: [-1.0, 0.35, 0.2] },
+    B: { label: "예시 부품 B", pos: [0.3, 0.95, 0.0] },
+    C: { label: "예시 부품 C", pos: [0.7, -0.75, 0.2] },
+  },
+  // 마디 목록. 컷: kind = hook | question | explain | conclusion,
+  //   mode = dot | 3d | to-dot(3D 에서 도트로 넘어가는 컷)
+  //   draw = 도트 그림 이름(object · invisible), view = 3D 카메라 · 유리 정도 · 강조 부품, label = 이름표를 붙일 부품
+  beats: [
+    { name: "마디 1 (예시)", cuts: [
+      { kind: "hook",       mode: "dot",    draw: "object", caption: "" },
+      { kind: "question",   mode: "3d",     view: { cam: [9.5, 7.0, 13.0], glass: 0 },              caption: "예시 질문 — ○○는\n어떻게 ○○할까요?" },
+      { kind: "explain",    mode: "3d",     view: { cam: [8.8, 7.2, 11.8], glass: 1 },              caption: "안을 들여다보면" },
+      { kind: "explain",    mode: "3d",     view: { cam: [5.4, 4.6, 8.4], glass: 1, focus: "A" }, caption: "예시 부품 A 가\n○○을 만들고", label: "A" },
+      { kind: "explain",    mode: "to-dot", view: { cam: [3.6, 3.0, 5.6], glass: 1, focus: "A" }, draw: "invisible", caption: "그 ○○이 안으로 퍼지면" },
+      { kind: "conclusion", mode: "dot",    draw: "invisible", caption: "그래서 ○○해요!" },
+    ] },
+  ],
+};
+
+// ======================================================================
+// 아래는 틀 코드 — 보통은 건드리지 않아도 된다
+// ======================================================================
+const THREE_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.170.0/three.module.min.js";
+const W = 1080, H = 1920, DW = DATA.dot.w, DH = DATA.dot.h, SC = W / DW;
+const view = document.getElementById("view"), V = view.getContext("2d");
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = (k) => (k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const easeOut = (k) => 1 - Math.pow(1 - k, 3);
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const mk = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+window.READY = false;
+
+// ---------- 컷 표: 읽는 시간으로 길이 계산 ----------
+const T = DATA.timing, CUTS = [];
+{
+  let t = 0;
+  DATA.beats.forEach((b, bi) => b.cuts.forEach((c) => {
+    const chars = (c.caption || "").replace(/\n/g, "").length;
+    const dur = Math.max(c.min || 0, chars ? T.look + chars * T.perChar + T.hold : T.noCaption);
+    CUTS.push({ beat: bi + 1, n: CUTS.length + 1, kind: c.kind, mode: c.mode, chars, dur: +dur.toFixed(2),
+      start: +t.toFixed(2), end: +(t + dur).toFixed(2), caption: (c.caption || "").replace(/\n/g, " "), c });
+    t += dur;
+  }));
+  window.DURATION = +t.toFixed(2);
+}
+window.CUTS = CUTS.map(({ c, ...rest }) => rest);
+console.table(window.CUTS);
+
+const auto = navigator.webdriver || new URLSearchParams(location.search).has("still");
+function fit() { const k = Math.min(innerWidth / W, (innerHeight - (auto ? 0 : 44)) / H, 1); view.style.transform = `scale(${k})`; }
+addEventListener("resize", fit); fit();
+if (auto) document.getElementById("ui").style.display = "none";
+
+// ---------- 글꼴 ----------
+const FONT_STACK = `"${DATA.font.family}", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", monospace`;
+if (DATA.font.file) {
+  try { const f = new FontFace(DATA.font.family, `url(${DATA.font.file})`); await f.load(); document.fonts.add(f); }
+  catch (e) { console.warn("도트 글꼴을 불러오지 못해 시스템 글꼴로 그립니다:", e); }
+}
+
+// ======================================================================
+// 도트 그림 — 작은 캔버스(DW×DH)에 정수 좌표로 그린다
+// ======================================================================
+const DOT = mk(DW, DH), D = DOT.getContext("2d");
+const px = (x, y, w, h, c) => { D.fillStyle = c; D.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+const C = DATA.colors;
+
+function dotBackground() {
+  px(0, 0, DW, DH, C.bg);
+  px(0, DH * 0.62, DW, DH * 0.38, C.floor);
+  const r = rng(3);                                  // 바닥의 성긴 점(단색 면 피하기)
+  for (let i = 0; i < 90; i++) px(r() * DW, DH * 0.62 + r() * DH * 0.38, 1, 1, "rgba(255,255,255,.06)");
+}
+
+// 예시 사물: 받침 위 컵 — «알아보게 하는 부분»(손잡이 · 입구 · 김)과 명암 세 단계(빛은 왼쪽 위)
+function drawObject(t) {
+  dotBackground();
+  const cx = 90, by = 205;
+  // 받침(사물보다 넓게)
+  for (let y = 0; y < 8; y++) { const hw = 40 - Math.abs(y - 3) * 2; px(cx - hw, by + y, hw * 2, 1, y < 3 ? "#d9dce6" : y < 6 ? "#b4b9c8" : "#7d8396"); }
+  // 몸통 — 왼쪽 밝게, 가운데, 오른쪽 그늘
+  const w = 40, h = 46, x0 = cx - w / 2, y0 = by - h + 2;
+  for (let y = 0; y < h; y++) {
+    const inset = y > h - 6 ? (y - (h - 6)) : 0;    // 바닥을 살짝 둥글게
+    for (let x = inset; x < w - inset; x++) {
+      const u = x / w, col = u < .28 ? "#f4f1ea" : u < .74 ? "#d8d2c6" : "#a49d90";
+      px(x0 + x, y0 + y, 1, 1, col);
+    }
+  }
+  px(x0 - 1, y0, 1, h - 5, C.outline); px(x0 + w, y0, 1, h - 5, C.outline);
+  // 입구(안쪽 어둡게)
+  for (let y = 0; y < 6; y++) { const hw = 20 - Math.abs(y - 2.5) * 1.6; px(cx - hw, y0 - 3 + y, hw * 2, 1, y < 2 ? "#f4f1ea" : "#5a3b28"); }
+  // 손잡이(고리)
+  for (let a = 0; a < 40; a++) { const th = -Math.PI / 2 + (a / 39) * Math.PI; px(x0 + w + Math.cos(th) * 9, y0 + 20 + Math.sin(th) * 11, 3, 2, a < 20 ? "#d8d2c6" : "#a49d90"); }
+  // 김 — 시각 t 로만 계산(앞 프레임에 기대지 않음)
+  for (let s = 0; s < 3; s++) for (let i = 0; i < 16; i++) {
+    const ph = (t * 0.7 + s * 0.33 + i / 16) % 1, y = y0 - 8 - ph * 60, x = cx - 12 + s * 12 + Math.sin(ph * 9 + s) * 4;
+    if (ph < 0.9) px(x, y, 2, 2, `rgba(235,240,255,${0.55 * (1 - ph)})`);
+  }
+}
+
+// 보이지 않는 것(예시): 알갱이 무리가 흔들리고, 띠 모양 파동이 지나간다
+const PART = (() => { const r = rng(11), a = []; for (let i = 0; i < 22; i++) a.push({ x: 24 + r() * 132, y: 70 + r() * 150, ph: r() * 6.28, sp: 2 + r() * 2 }); return a; })();
+function drawInvisible(t) {
+  dotBackground();
+  // 파동 띠
+  for (let x = 0; x < DW; x++) { const y = 150 + Math.sin(x / 14 - t * 5) * 22; px(x, y, 1, 2, "rgba(140,200,255,.55)"); }
+  // 알갱이: + 쪽(따뜻한 색) · − 쪽(차가운 색)이 파동을 따라 방향을 바꾼다
+  PART.forEach((p) => {
+    const ang = Math.sin(t * p.sp + p.ph + p.x / 14) * 1.4, dx = Math.round(Math.cos(ang) * 3), dy = Math.round(Math.sin(ang) * 3);
+    const jx = Math.round(Math.sin(t * 7 + p.ph) * 1.2), jy = Math.round(Math.cos(t * 6 + p.ph) * 1.2);
+    px(p.x + jx - dx - 1, p.y + jy - dy - 1, 3, 3, C.warm);
+    px(p.x + jx + dx - 1, p.y + jy + dy - 1, 3, 3, C.cool);
+  });
+}
+const DRAW = { object: drawObject, invisible: drawInvisible };
+function dotFrame(name, t) { (DRAW[name] || dotBackground)(t); return DOT; }
+
+// ======================================================================
+// 3D — 유리처럼 비치는 몸체 + 흰 모서리 선 + 속 부품
+// ======================================================================
+let THREE = null, R3 = null, scene, camera, shell, shellMat, edgeMat, partMesh = {}, inLight;
+const P = Math.max(1, Math.round(DATA.three.pixel || 1));
+const G3 = mk(Math.round(W / P), Math.round(H / P));
+const usesThree = DATA.three.use && CUTS.some((c) => c.mode !== "dot");
+if (usesThree) {
+  try {
+    THREE = await import(THREE_URL);
+    R3 = new THREE.WebGLRenderer({ canvas: G3, antialias: P === 1, preserveDrawingBuffer: true, alpha: false });
+    R3.setPixelRatio(1); R3.setSize(G3.width, G3.height, false);
+    scene = new THREE.Scene(); scene.background = new THREE.Color(C.bg);
+    camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
+    scene.add(new THREE.HemisphereLight("#dfe9ff", "#20263a", 1.3));
+    const key = new THREE.DirectionalLight("#ffffff", 2.0); key.position.set(-4, 7, 5); scene.add(key);
+    inLight = new THREE.PointLight("#ffe2b0", 0, 6); inLight.position.set(0, 0.3, 0); scene.add(inLight);   // 안쪽 등(유리일 때만)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: C.floor, roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1.32; scene.add(floor);
+    const box = new THREE.BoxGeometry(4.2, 2.6, 3.0);
+    shellMat = new THREE.MeshStandardMaterial({ color: "#cfd6e4", roughness: 0.35, metalness: 0.1, transparent: true });
+    shell = new THREE.Mesh(box, shellMat); scene.add(shell);
+    edgeMat = new THREE.LineBasicMaterial({ color: "#ffffff", transparent: true });
+    scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), edgeMat));
+    const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, emissive: c, emissiveIntensity: 0 });
+    partMesh.A = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 24), mat("#e0894a"));
+    partMesh.B = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.28, 0.5), mat("#8fb6e8"));
+    partMesh.C = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 32), mat("#c9c3b4"));
+    for (const k of Object.keys(partMesh)) { const p = DATA.parts[k]; if (p) { partMesh[k].position.set(...p.pos); scene.add(partMesh[k]); } }
+  } catch (e) { console.warn("three.js 를 불러오지 못했습니다:", e); THREE = null; }
+}
+// 컷의 3D 상태: 앞 3D 컷의 값에서 이 컷의 값으로 0.6초 동안 이어진다(카메라가 끊기지 않게)
+function viewAt(ci, local) {
+  const cur = CUTS[ci].c.view || {}; let prev = cur;
+  for (let j = ci - 1; j >= 0; j--) if (CUTS[j].c.view) { prev = CUTS[j].c.view; break; }
+  const k = ease(clamp(local / 0.6));
+  return { cam: (prev.cam || cur.cam).map((v, i) => lerp(v, cur.cam[i], k)), glass: lerp(prev.glass ?? 0, cur.glass ?? 0, k), focus: cur.focus, fk: k };
+}
+function draw3D(st, t) {
+  if (!THREE) { V.fillStyle = C.bg; V.fillRect(0, 0, W, H); dotText("3D 를 불러오지 못함\n(인터넷 · 로컬 서버 확인)", W / 2, 700, 10, 6, C.text); return null; }
+  shellMat.opacity = lerp(1, 0.14, st.glass); shellMat.depthWrite = st.glass < 0.5;
+  edgeMat.opacity = lerp(0.35, 1, st.glass);
+  inLight.intensity = st.glass * 6;
+  for (const [k, m] of Object.entries(partMesh)) m.material.emissiveIntensity = k === st.focus ? 0.35 + 0.25 * Math.sin(t * 6) ** 2 : 0;
+  camera.position.set(...st.cam); camera.lookAt(0, 0.1, 0);
+  R3.render(scene, camera);
+  V.imageSmoothingEnabled = P === 1; V.drawImage(G3, 0, 0, W, H); V.imageSmoothingEnabled = false;
+  return st.focus && partMesh[st.focus] ? partMesh[st.focus].position.clone().project(camera) : null;
+}
+
+// ======================================================================
+// 도트 글자 — 작은 캔버스에 쓰고 가장자리를 0/1 로 깎아 정수 배율로 키운다
+// ======================================================================
+function dotText(text, cx, cy, size, cell, color, keyword = "", align = "center") {
+  const lines = String(text).split("\n"), lh = Math.round(size * 1.35);
+  const cw = Math.ceil(W / cell), ch = lh * lines.length + 4;
+  const m = mk(cw, ch), g = m.getContext("2d");
+  g.font = `${size}px ${FONT_STACK}`; g.textBaseline = "top";
+  lines.forEach((ln, i) => {
+    const w = g.measureText(ln).width; let x = align === "center" ? (cw - w) / 2 : cx / cell; const y = 2 + i * lh;
+    // 강조 낱말만 다른 색
+    const parts = keyword && ln.includes(keyword) ? ln.split(new RegExp(`(${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)) : [ln];
+    parts.forEach((p) => { g.fillStyle = p === keyword ? C.key : color; g.fillText(p, x, y); x += g.measureText(p).width; });
+  });
+  const id = g.getImageData(0, 0, cw, ch), d = id.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = d[i] >= 110 ? 255 : 0;
+  g.putImageData(id, 0, 0);
+  const o = mk(cw, ch), og = o.getContext("2d");            // 외곽선용 같은 모양의 검은 글자
+  og.drawImage(m, 0, 0); og.globalCompositeOperation = "source-in"; og.fillStyle = C.outline; og.fillRect(0, 0, cw, ch);
+  const X = align === "center" ? 0 : 0, Y = Math.round(cy - (ch * cell) / 2);
+  V.imageSmoothingEnabled = false;
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) V.drawImage(o, X + dx * cell, Y + dy * cell, cw * cell, ch * cell);
+  V.drawImage(m, X, Y, cw * cell, ch * cell);
+}
+
+// «?» · «!» 큰 도트 글리프
+const GLYPH = {
+  "?": [" ### ", "#   #", "    #", "   # ", "  #  ", "     ", "  #  "],
+  "!": ["  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "     ", "  #  "],
+};
+function glyph(ch, local, color) {
+  const g = GLYPH[ch]; if (!g) return;
+  const s = 0.6 + 0.4 * easeOut(clamp(local / 0.25)), cell = Math.round(26 * s / 2) * 2;   // 0.25초에 제 크기로 도착
+  const x0 = Math.round(W / 2 - 2.5 * cell), y0 = Math.round(250 - 3.5 * cell);
+  V.fillStyle = C.outline; g.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") V.fillRect(x0 + x * cell - 6, y0 + y * cell - 6, cell + 12, cell + 12); }));
+  V.fillStyle = color; g.forEach((row, y) => [...row].forEach((c, x) => { if (c === "#") V.fillRect(x0 + x * cell, y0 + y * cell, cell, cell); }));
+}
+
+// 이름표: 부품에서 가는 선을 꺾어 빈 곳의 글자까지
+function label(anchor, text, local) {
+  if (!anchor) return;
+  const a = clamp(local / 0.3); if (a <= 0) return;
+  const sx = Math.round(((anchor.x + 1) / 2) * W / 6) * 6, sy = Math.round(((1 - anchor.y) / 2) * H / 6) * 6;
+  const ly = 560, lx = clamp(sx + 120, 200, W - 200);
+  V.fillStyle = C.line;
+  const up = Math.round(lerp(sy, ly + 40, a) / 6) * 6;
+  V.fillRect(sx - 3, Math.min(up, sy), 6, Math.abs(sy - up));           // 세로
+  if (a >= 1) V.fillRect(Math.min(sx, lx), ly + 37, Math.abs(lx - sx), 6); // 가로
+  V.fillRect(sx - 9, sy - 9, 18, 18);
+  if (a >= 1) dotText(text, 0, ly, 11, 4, C.line, "", "center");
+}
+
+// ======================================================================
+// render(t)
+// ======================================================================
+function cutAt(t) { t = clamp(t, 0, window.DURATION - 1e-4); let i = CUTS.findIndex((c) => t < c.end); if (i < 0) i = CUTS.length - 1; return i; }
+function render(t) {
+  const ci = cutAt(t), cut = CUTS[ci], c = cut.c, local = clamp(t, 0, window.DURATION) - cut.start, k = clamp(local / cut.dur);
+  V.imageSmoothingEnabled = false;
+  let anchor = null;
+  if (c.mode === "dot") {
+    V.drawImage(dotFrame(c.draw, t), 0, 0, W, H);
+  } else if (c.mode === "3d") {
+    anchor = draw3D(viewAt(ci, local), t);
+  } else if (c.mode === "to-dot") {
+    // 앞 절반: 3D 가 점점 굵은 점(모자이크)이 된다 / 뒤 절반: 주인공 자리부터 도트 그림이 칸 단위로 켜진다
+    const st = viewAt(ci, local); anchor = draw3D(st, t);
+    const blk = Math.round(lerp(1, 30, ease(clamp(k / 0.5))));
+    if (blk > 1) {
+      const s = mk(Math.ceil(W / blk), Math.ceil(H / blk)), sg = s.getContext("2d");
+      sg.drawImage(view, 0, 0, s.width, s.height);
+      V.filter = "contrast(1.12) saturate(1.2)"; V.drawImage(s, 0, 0, s.width * blk, s.height * blk); V.filter = "none";
+    }
+    const k2 = ease(clamp((k - 0.5) / 0.4));
+    if (k2 > 0) {
+      const fx = anchor ? ((anchor.x + 1) / 2) * W : W / 2, fy = anchor ? ((1 - anchor.y) / 2) * H : H / 2;
+      const cell = 30, maxR = Math.hypot(W, H), r = k2 * maxR;
+      V.save(); V.beginPath();
+      for (let y = 0; y < H; y += cell) for (let x = 0; x < W; x += cell) if (Math.hypot(x + cell / 2 - fx, y + cell / 2 - fy) < r) V.rect(x, y, cell, cell);
+      V.clip(); V.drawImage(dotFrame(c.draw, t), 0, 0, W, H); V.restore();
+    }
+    if (k > 0.5) anchor = null;
+  }
+  if (c.kind === "question") glyph("?", local, C.key);
+  if (c.kind === "conclusion") glyph("!", local, C.key);
+  if (c.label && DATA.parts[c.label]) label(anchor, DATA.parts[c.label].label, local);
+  // 자막: 빨리 찍히고(글자당 0.03초) 컷 끝까지 남는다
+  if (c.caption) {
+    const shown = Math.floor(local / 0.03); let n = 0;
+    const txt = [...c.caption].filter((ch) => (ch === "\n" ? true : n++ < shown)).join("");
+    dotText(txt, 0, 1460, 15, 4, C.text, DATA.keyword);
+  }
+}
+window.render = render;
+
+// ---------- 미리보기 재생(자동화 도구로 열면 숨겨짐) ----------
+const bar = document.getElementById("bar"), tc = document.getElementById("tc");
+bar.max = window.DURATION;
+let playing = false, t0 = 0, cur = 0;
+function frame(now) {
+  if (playing) { cur = (now - t0) / 1000; if (cur >= window.DURATION) { cur = 0; t0 = now; } }
+  render(cur); bar.value = cur; tc.textContent = cur.toFixed(1) + "s";
+  if (playing) requestAnimationFrame(frame);
+}
+function toggle() { playing = !playing; document.getElementById("play").textContent = playing ? "멈춤" : "재생"; if (playing) { t0 = performance.now() - cur * 1000; requestAnimationFrame(frame); } }
+document.getElementById("play").onclick = toggle;
+addEventListener("keydown", (e) => { if (e.code === "Space") { e.preventDefault(); toggle(); } });
+bar.oninput = () => { cur = +bar.value; t0 = performance.now() - cur * 1000; if (!playing) frame(performance.now()); };
+
+await document.fonts.ready;
+render(0);
+requestAnimationFrame(() => { window.READY = true; });
+</script>
+</body>
+</html>

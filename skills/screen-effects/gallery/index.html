@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>효과 부품 갤러리</title>
+<link rel="stylesheet" href="../../_shared/kit/tokens.css">
+<link rel="stylesheet" href="../../_shared/kit/fx.css">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#0d0d0f;color:#eee;font-family:Pretendard,"Noto Sans KR",sans-serif}
+  #stage{position:absolute;left:0;top:0;width:1080px;height:1920px;overflow:hidden;background:var(--k-page);transform-origin:0 0}
+  #fxroot{position:absolute;inset:0}
+  #fxlabel{position:absolute;left:40px;right:40px;bottom:40px;display:flex;gap:18px;align-items:center;padding:18px 26px;border-radius:18px;
+    background:rgba(0,0,0,.72);font:700 34px/1.2 Pretendard,sans-serif;color:#fff;opacity:0;z-index:5}
+  #fxlabel b{flex:none;min-width:64px;height:64px;border-radius:50%;background:var(--k-acc);color:#111;display:grid;place-items:center;font-size:32px}
+  #fxlabel small{display:block;font:500 26px/1.3 Pretendard,sans-serif;color:#bbb;margin-top:4px}
+  /* 사람이 브라우저로 열었을 때만 보이는 조작판 */
+  #ui{display:none;position:fixed;right:0;top:0;bottom:0;width:340px;overflow:auto;background:#17171a;border-left:1px solid #2a2a2e;padding:16px;font-size:14px}
+  body.human #ui{display:block}
+  #ui h1{font-size:18px;margin-bottom:10px}
+  #ui .bar{display:flex;gap:8px;margin-bottom:10px;align-items:center}
+  #ui button{background:#2a2a30;color:#eee;border:0;border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit}
+  #ui input[type=range]{width:100%}
+  #ui ol{list-style:none}
+  #ui li{padding:6px 8px;border-radius:8px;cursor:pointer;display:flex;gap:8px}
+  #ui li:hover{background:#222228} #ui li.on{background:#33331a}
+  #ui li i{font-style:normal;color:#888;min-width:22px}
+  #ui li span small{display:block;color:#888}
+</style>
+</head><body>
+<div id="stage"><div id="fxroot"></div><div id="fxlabel"></div></div>
+<div id="ui"><h1>효과 부품 36</h1>
+  <div class="bar"><button id="pp">⏸ 멈춤</button><span id="tc">0.0s</span></div>
+  <input type="range" id="sc" min="0" max="1" step="0.01" value="0">
+  <p style="color:#888;margin:8px 0">눌러서 그 효과로 이동 · 주소 끝에 <code>?only=kw_pop</code> 처럼 붙이면 하나만</p>
+  <ol id="list"></ol></div>
+<script src="../../_shared/kit/core.js"></script>
+<script src="../../_shared/kit/fx.js"></script>
+<script src="../../_shared/kit/catalog.js"></script>
+<script>
+// 쇼츠 효과 부품 갤러리 — 36가지를 차례로 보여 준다. stills-sheet(정지컷) · html-render(mp4)가 이 약속을 쓴다:
+//   window.render(t) · window.READY · window.DURATION
+// 주소 값: ?only=<id>  한 효과만 0초부터 · ?ids=a,b,c  고른 효과만 · ?label=0  아래 이름표 숨김
+const Q = new URLSearchParams(location.search);
+// 그림 재료: 기본은 _shared/make_sample.py 가 만든 시험 그림. ?media=<폴더 주소/> 로 바꿀 수 있다
+const MEDIA = Q.get("media") || "../../_shared/sample_media/";
+const IMGS = Object.fromEntries(["screen.png", "before.jpg", "after.jpg", "tile1.jpg", "tile2.jpg", "tile3.jpg", "tile4.jpg", "tile5.jpg"]
+  .map(f => [f.split(".")[0], MEDIA + f]));
+const BG = MEDIA + "photo.jpg";
+let pick = FX_CATALOG;
+if (Q.get("only")) pick = FX_CATALOG.filter(x => x.id === Q.get("only"));
+else if (Q.get("ids")) { const s = Q.get("ids").split(","); pick = s.map(id => FX_CATALOG.find(x => x.id === id)).filter(Boolean); }
+let t0 = 0;
+const LIST = pick.map(x => { const it = { fx: x.id, a: t0, b: t0 + x.dur, p: x.p, cat: x }; t0 += x.dur; return it; });
+window.DURATION = +t0.toFixed(2);
+fxMount($("#fxroot"), LIST, BG, IMGS);
+
+window.render = t => {
+  fxTick($("#fxroot"), LIST, t);
+  const i = LIST.findIndex(x => t >= x.a && t < x.b), g = $("#fxlabel");
+  if (i >= 0 && Q.get("label") !== "0") {
+    if (g._i !== i) { g._i = i; const c = LIST[i].cat; g.innerHTML = `<b>${c.no}</b><div>${c.name} <span style="color:#999;font-weight:500">${c.id}</span><small>${c.when}</small></div>` }
+    g.style.opacity = 1;
+  } else g.style.opacity = 0;
+  return true;
+};
+
+// 준비: 그림을 모두 받고, 화면에 쓰는 글자를 모두 미리 받는다(한글 웹 글꼴은 글자 묶음별로 늦게 와서 몇 글자만 다른 글꼴로 찍힐 수 있다)
+window.READY = false;
+(async () => {
+  const urls = [BG, ...Object.values(IMGS)];
+  await Promise.all(urls.map(u => new Promise(r => { const im = new Image(); im.onload = im.onerror = r; im.src = u; })));
+  const text = JSON.stringify(FX_CATALOG) + "0123456789,.%+×→↑▶🔒 가나다라마바사아자차카타파하ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  await Promise.all([400, 500, 700, 800, 900].map(w => document.fonts.load(`${w} 72px Pretendard`, text))
+    .concat([document.fonts.load('64px "East Sea Dokdo"', text)]));
+  await document.fonts.ready;
+  window.render(0);
+  window.READY = true;
+  if (!navigator.webdriver) human();
+})();
+
+// 사람이 브라우저로 열었을 때: 화면에 맞게 줄이고, 자동 재생 + 목록
+function human() {
+  document.body.classList.add("human");
+  const st = $("#stage"), fit = () => { const k = Math.min((innerWidth - 360) / 1080, innerHeight / 1920); st.style.transform = `scale(${k})`; };
+  fit(); addEventListener("resize", fit);
+  const sc = $("#sc"); sc.max = window.DURATION;
+  $("#list").innerHTML = LIST.map((x, i) => `<li data-i="${i}"><i>${x.cat.no}</i><span>${x.cat.name}<small>${x.cat.when}</small></span></li>`).join("");
+  let t = 0, playing = true, last = performance.now();
+  $("#list").onclick = e => { const li = e.target.closest("li"); if (li) t = LIST[+li.dataset.i].a; };
+  $("#pp").onclick = () => { playing = !playing; $("#pp").textContent = playing ? "⏸ 멈춤" : "▶ 재생"; };
+  sc.oninput = () => { t = +sc.value; };
+  setInterval(() => {
+    const now = performance.now(); if (playing) t = (t + (now - last) / 1000) % window.DURATION; last = now;
+    window.render(t); sc.value = t; $("#tc").textContent = t.toFixed(1) + "s";
+    const i = LIST.findIndex(x => t >= x.a && t < x.b);
+    document.querySelectorAll("#list li").forEach((li, k) => li.classList.toggle("on", k === i));
+  }, 1000 / 30);
+}
+</script>
+</body></html>
