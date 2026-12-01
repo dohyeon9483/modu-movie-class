@@ -10,7 +10,7 @@
     frames.md                       번호 · 시각 · (장면 바뀜 방식이면) 바뀐 정도 목록 — 분석표의 근거로 «#07 0:12.5» 처럼 쓴다
     frames/                         --keep 일 때만 낱장(f07_0012.5s.jpg) 보관
 
-볼 권리가 있는 영상(내가 찍은 것, 이용 허락을 받은 것, 이용 조건이 확인된 공개 영상)에만 쓴다.
+내 영상이나 분석하려고 내려받은 레퍼런스에 쓴다. 분석용이며 표절 · 재배포하지 않는다.
 시트는 분석용이다. 내 영상 · 게시물의 재료로 쓰거나 다른 곳에 올리지 않는다.
 필요: ffmpeg(ffprobe 가 없어도 된다), Pillow.
 """
@@ -133,7 +133,7 @@ def make_sheets(items, video: Path, out_dir: Path, mode: str, dur: float, cols: 
             if it.get("score") is not None:
                 lab += f"  (바뀜 {it['score']:.2f})"
             d.text((x + 2, y + ch + 4), lab, fill=(255, 220, 90), font=font(15))
-        d.text((pad + 2, H - foot_h + 8), "분석용 — 볼 권리가 있는 영상에서 뽑은 장면. 내 영상의 재료로 쓰거나 다른 곳에 올리지 않는다.",
+        d.text((pad + 2, H - foot_h + 8), "분석용 — 표절 금지. 내 영상의 재료로 쓰거나 다른 곳에 올리지 않는다.",
                fill=(255, 130, 120), font=font(14))
         p = out_dir / f"sheet_{pi:02d}.jpg"
         im.save(p, quality=88)
@@ -211,7 +211,7 @@ def main():
 
     lines = [f"# 장면 목록 — {video.name}", "",
              f"- 방식: {mode} · 구간 {fmt(start)}~{fmt(end)} · {len(items)}장",
-             "- 분석용. 볼 권리가 있는 영상에서 뽑았다. 내 영상의 재료로 쓰거나 다른 곳에 올리지 않는다.", "",
+             "- 분석용 · 표절 금지. 내 영상의 재료로 쓰거나 다른 곳에 올리지 않는다.", "",
              "| 번호 | 시각 | 바뀐 정도 | 시트 |", "|---|---|---|---|"]
     for k, it in enumerate(items):
         score = "" if it["score"] is None else f"{it['score']:.2f}"
