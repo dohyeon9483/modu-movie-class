@@ -56,7 +56,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 | `gemini-media` | Google Gemini API 로 이미지 · 음성 · 영상 생성. 기본은 견적만, 승인하면 호출. 비용 기록 |
 | `fact-sheet` | 숫자 · 인용의 사실 확인표(출처 · 시점 · 이용 조건). 화면에는 표에 있는 것만 |
 | `viral-analysis` | 잘 된 쇼츠 · 릴스를 다섯 가지 눈(숫자 · 대본 순서 · 속도 · 화면 장치 · 반응)으로 분석 |
-| `reference-frames` | 내가 볼 권리가 있는 영상에서 장면을 뽑아 한 장으로(분석용) |
+| `reference-frames` | 내 영상 · 내려받은 레퍼런스에서 장면을 뽑아 한 장으로(분석용 · 표절 금지) |
 
 ### 형식 템플릿 — 데이터와 문장만 바꾸면 되는 빈 틀
 
