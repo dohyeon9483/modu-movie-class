@@ -25,6 +25,14 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 def _shared():
     """skills/_shared(공용 코드) 폴더 찾기 — 이 스킬 폴더와 같은 skills 폴더 안에 있어야 한다."""
     for p in Path(__file__).resolve().parents:

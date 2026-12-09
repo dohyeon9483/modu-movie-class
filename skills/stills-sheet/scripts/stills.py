@@ -23,6 +23,14 @@ import sys
 import time
 from pathlib import Path
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 
 def _shared():
     """skills/_shared(공용 코드) 폴더 찾기 — 이 스킬 폴더와 같은 skills 폴더 안에 있어야 한다."""
@@ -98,7 +106,7 @@ def grab_video(video, times, width):
     return ims
 
 
-def grab_html(page, times_fn, size, query, root):
+def grab_html(page, times_fn, size, query, root, gpu=False):
     from PIL import Image
     from playwright.sync_api import sync_playwright
     from shoot import draw, open_page, serve
@@ -107,7 +115,7 @@ def grab_html(page, times_fn, size, query, root):
     ims = []
     try:
         with sync_playwright() as p:
-            b, pg, logs = open_page(p, url, W, H, False, query)
+            b, pg, logs = open_page(p, url, W, H, gpu, query)
             dur = pg.evaluate("() => window.DURATION || 0")
             for t, lab in times_fn(dur):
                 draw(pg, t)
@@ -136,7 +144,8 @@ def main():
     ap.add_argument("--size", default="1080x1920", help="(HTML) 화면 크기")
     ap.add_argument("--query", default="", help="(HTML) 주소 뒤에 붙일 값")
     ap.add_argument("--root", help="(HTML) 로컬 주소로 띄울 폴더")
-    ap.add_argument("--out")
+    ap.add_argument("--gpu", action="store_true", help="(HTML) three.js 같은 3D 장면을 GPU 로 그릴 때")
+    ap.add_argument("--out", help="저장할 png 파일, 또는 폴더(폴더면 안에 <이름>_<날짜_시각>.png)")
     a = ap.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8"); sys.stderr.reconfigure(encoding="utf-8")
@@ -174,7 +183,7 @@ def main():
     else:
         if a.scenes or a.cuts:
             sys.exit("--scenes · --cuts 는 영상 파일에만 씁니다. HTML 은 --every · --from · --to 나 시각 목록으로.")
-        shots = grab_html(src, planned, a.size, a.query, a.root)
+        shots = grab_html(src, planned, a.size, a.query, a.root, a.gpu)
     if not shots:
         sys.exit("찍은 정지컷이 없습니다 — 시각을 확인하세요.")
 
@@ -192,8 +201,11 @@ def main():
         X, Y = 8 + (i % cols) * (TW + 8), 8 + (i // cols) * (TH + head + 8)
         d.text((X + 2, Y + 6), f"{t:.2f}s" + (f"  {lab}" if lab else ""), fill=(225, 225, 225), font=f)
         sheet.paste(im.resize((TW, TH), Image.LANCZOS), (X, Y + head))
+    stamp = f"{src.stem}_{time.strftime('%Y%m%d_%H%M%S')}.png"
     if a.out:
         out = Path(a.out)
+        if out.is_dir() or not out.suffix or a.out.endswith(("/", "\\")):
+            out = out / stamp
     else:
         base = Path.cwd() if "raw" in [p.name for p in src.parents] else src.parent
         out = base / "sheets" / f"{src.stem}_{time.strftime('%Y%m%d_%H%M%S')}.png"

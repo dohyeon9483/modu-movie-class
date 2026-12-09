@@ -27,6 +27,14 @@ import os
 import sys
 from pathlib import Path
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_MODELS = HERE.parent / "models.json"
 STALE_DAYS = 30          # 가격 확인 날짜가 이보다 오래되면 경고
@@ -236,7 +244,10 @@ def cmd_models(a, cfg):
                     p += f" ({nxt['from']} 부터 10초 약 {usd(nxt['usd_per_1m_audio_out'] / 1e6 * sec['audio_tokens_per_second'] * 10)})"
             else:
                 p = ", ".join(f"{k} {usd(v)}/초" for k, v in m["usd_per_second"].items())
-            print(f"  {mid:<30} {free:<10} {p}")
+            mark = " ← 기본" if mid == sec.get("default") else ""
+            print(f"  {mid:<30} {free:<10} {p}{mark}")
+            if m.get("label"):
+                print(f"      {m['label']}")
     for n in cfg.get("notes", []):
         print(f"\n* {n}")
 

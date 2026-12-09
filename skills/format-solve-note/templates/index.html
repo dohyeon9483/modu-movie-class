@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>해결 노트 쇼츠 틀</title>
+<!--
+  «해결 노트» 쇼츠 틀 (세로 1080×1920) — 게시물형 화면. 내용은 같은 폴더의 data.js 에서만 읽는다.
+  화면(위 → 아래, 내내 고정되는 것과 바뀌는 것):
+    머리줄(0~225)      : 뒤로 가기 · 우리 채널 로고(글자 + 표식) · 점 세 개              — 고정
+    글 제목(≈290)       : 한 줄, 굵게                                                — 고정
+    작성 정보 줄(≈370)  : 채널 | 날짜 | 분류 | 고지  (조회 수 · 댓글 수는 넣지 않는다)     — 고정
+    본문 글(≈470~620)   : 지금 읽는 구절 1~2줄(해결 번호면 위에 큰 숫자)                  — 구절마다
+    그림(660~1920)      : 화면 아래 끝까지 꽉 채움. 그림 · 큰 숫자 · 한 줄 정리             — 바뀌는 구절에서만
+  - 구절 시각: data.timing 의 낭독 시각 파일(window.TIMING)이 있으면 그 시각에, 없으면 읽는 시간(음절 수)으로.
+    시각 파일 형식은 format-community-post 의 make_timing.py 결과와 같다({ items:[{start,end}], audio, duration }).
+  - window.render(t) · window.DURATION · window.READY, 낭독 파일이 있으면 window.AUDIO
+  - 다른 데이터로 보기: index.html?data=다른파일.js · 화면만: index.html?render · 특정 시각: ?t=12.3
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css?family=Noto+Sans+KR:400,700,900&display=swap" rel="stylesheet">
+<style>
+html,body{height:100%}
+body{margin:0;background:#101012;color:#ddd;font:14px/1.4 sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px;box-sizing:border-box}
+canvas{height:calc(100vh - 110px);aspect-ratio:9/16;background:#fff;box-shadow:0 0 0 1px #333}
+.bar{display:flex;gap:10px;align-items:center;width:min(520px,94vw)} input{flex:1} button{padding:6px 14px;font:inherit}
+.note{opacity:.65;font-size:12px;max-width:94vw;text-align:center}
+body.render{padding:0;display:block;background:#000} body.render .bar,body.render .note{display:none} body.render canvas{height:auto;width:1080px;box-shadow:none;display:block}
+</style></head><body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<div class="bar"><button id="pp">▶ 재생</button><input id="sc" type="range" min="0" max="1" step="0.01" value="0"><span id="tt">0.00</span></div>
+<div class="note" id="note">data.js 를 불러오는 중…</div>
+<script>
+// ───────── 데이터 파일 불러오기 ─────────
+const Q = new URLSearchParams(location.search);
+const RENDER = Q.has('render') || navigator.webdriver || window.parent !== window;
+if (RENDER) document.body.classList.add('render');
+const okName = n => n && /^[\w\-.가-힣/]+\.js$/.test(n) && !n.includes('..') && !n.startsWith('/');
+const dataFile = okName(Q.get('data')) ? Q.get('data') : 'data.js';
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error(src + ' 을(를) 찾지 못함')); document.head.appendChild(s); }); }
+
+const c = document.getElementById('c'), x = c.getContext('2d'), W = 1080, H = 1920;
+const FONT = '"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+let D, COL, BEATS = [], DUR = 1, TIMED = false, PICS = {}, S3D = null;
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), seg = (t, a, b) => clamp((t - a) / (b - a));
+const eo = k => 1 - Math.pow(1 - k, 3), back = k => { const s = 1.7; k -= 1; return k * k * ((s + 1) * k + s) + 1; };
+function txt(s, X, Y, size, { w = 700, col = COL.ink, a = 1, align = 'center', base = 'middle' } = {}) {
+  if (a <= 0 || s === '' || s == null) return; x.save(); x.globalAlpha *= a; x.font = `${w} ${size}px ${FONT}`; x.textAlign = align; x.textBaseline = base; x.fillStyle = col; x.fillText(String(s), X, Y); x.restore(); }
+function tw(s, size, w = 700) { x.save(); x.font = `${w} ${size}px ${FONT}`; const v = x.measureText(String(s)).width; x.restore(); return v; }
+const rr = (X, Y, w, h, r, col) => { x.fillStyle = col; x.beginPath(); x.roundRect(X, Y, w, h, r); x.fill(); };
+const plain = s => String(s || '').replace(/[{}]/g, '');
+const syll = s => (plain(s).match(/[가-힣A-Za-z0-9]/g) || []).length;
+const fit = (s, size, maxW, w) => { const v = tw(s, size, w); return v > maxW ? size * maxW / v : size; };
+function wrap(s, size, maxW, w = 700) {
+  const out = []; let line = '';
+  for (const word of String(s).split(' ')) { const cand = line ? line + ' ' + word : word;
+    if (tw(cand, size, w) <= maxW || !line) line = cand; else { out.push(line); line = word; } }
+  if (line) out.push(line); return out; }
+// {강조} 섞인 글 → 줄마다 [{s, em}]
+function emLines(s, size, maxW, w) {
+  const words = []; let cur = [], em = false;
+  for (const ch of String(s)) { if (ch === '{') { em = true; continue; } if (ch === '}') { em = false; continue; } if (ch === ' ') { if (cur.length) words.push(cur); cur = []; } else cur.push({ ch, em }); }
+  if (cur.length) words.push(cur);
+  const runs = wd => { const r = []; for (const q of wd) { if (r.length && r[r.length - 1].em === q.em) r[r.length - 1].s += q.ch; else r.push({ s: q.ch, em: q.em }); } return r; };
+  const ww = wd => runs(wd).reduce((a, r) => a + tw(r.s, size, w), 0), sp = tw(' ', size, w);
+  const lines = []; let line = [], lw = 0;
+  for (const wd of words) { const k = ww(wd); if (line.length && lw + sp + k > maxW) { lines.push(line); line = []; lw = 0; } lw += (line.length ? sp : 0) + k; line.push(wd); }
+  if (line.length) lines.push(line);
+  return lines.map(l => { const rs = []; l.forEach((wd, i) => { if (i) rs.push({ s: ' ', em: false }); rs.push(...runs(wd)); }); return rs; }); }
+function drawRuns(rs, cx, y, size, w, base, emCol, a) {
+  const tot = rs.reduce((q, r) => q + tw(r.s, size, w), 0); let x0 = cx - tot / 2;
+  for (const r of rs) { txt(r.s, x0, y, size, { w, col: r.em ? emCol : base, align: 'left', a }); x0 += tw(r.s, size, w); } }
+
+// ───────── 자리(레퍼런스 화면 비율을 1080×1920 으로 옮긴 값) ─────────
+const L = { headH: 225, titleY: 292, metaY: 372, ruleY: 404, bodyY: 548, picY: 660 };
+const PH_SIZE = 60, PH_LH = 82, PH_MAXW = 940;
+
+// ───────── 머리줄: 우리 채널 로고(글자 + 표식). 실재 커뮤니티 · 앱 로고를 흉내 내지 않는다 ─────────
+function emblem(cx, cy, r) {   // 표식: 둥근 사각 안에 체크
+  rr(cx - r, cy - r, r * 2, r * 2, r * .35, '#fff');
+  x.strokeStyle = COL.head; x.lineWidth = r * .32; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(cx - r * .5, cy + r * .02); x.lineTo(cx - r * .12, cy + r * .4); x.lineTo(cx + r * .55, cy - r * .38); x.stroke(); }
+function header() {
+  x.fillStyle = COL.head; x.fillRect(0, 0, W, L.headH);
+  const cy = L.headH / 2 + 18;
+  // 뒤로 가기
+  x.strokeStyle = COL.headInk; x.lineWidth = 9; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(110, cy - 30); x.lineTo(80, cy); x.lineTo(110, cy + 30); x.stroke();
+  // 로고: 글자 + 표식
+  const size = 76, lw = tw(D.brand, size, 900), total = lw + 22 + 70, x0 = 540 - total / 2;
+  txt(D.brand, x0, cy + 2, size, { w: 900, col: COL.headInk, align: 'left' });
+  emblem(x0 + lw + 22 + 35, cy, 35);
+  // 점 세 개
+  for (let k = 0; k < 3; k++) { x.fillStyle = COL.headInk; x.beginPath(); x.arc(1000, cy - 24 + k * 24, 7, 0, 7); x.fill(); }
+}
+// 본문 바탕: 흰 바탕에 아주 옅은 로고 글자 무늬
+function watermark() {
+  x.save(); x.globalAlpha = .045; x.font = `900 44px ${FONT}`; x.fillStyle = COL.head; x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { const X = 140 + k * 270 + (r % 2) * 135, Y = L.ruleY + 60 + r * 70; x.save(); x.translate(X, Y); x.rotate(-.18); x.fillText(D.brand, 0, 0); x.restore(); }
+  x.restore(); }
+
+// ───────── 그림 칸(660~1920, 꽉 채움) ─────────
+const ICON = {
+  person(cx, cy, s) { x.fillStyle = COL.picInk; x.beginPath(); x.arc(cx, cy - 90 * s, 80 * s, 0, 7); x.fill(); x.beginPath(); x.roundRect(cx - 140 * s, cy + 10 * s, 280 * s, 200 * s, [130 * s, 130 * s, 20 * s, 20 * s]); x.fill(); },
+  chat(cx, cy, s) { rr(cx - 220 * s, cy - 140 * s, 340 * s, 130 * s, 44 * s, COL.picInk); rr(cx - 100 * s, cy + 20 * s, 320 * s, 120 * s, 44 * s, COL.head); for (let i = 0; i < 3; i++) { x.fillStyle = '#fff'; x.beginPath(); x.arc(cx - 110 * s + i * 54 * s, cy - 75 * s, 13 * s, 0, 7); x.fill(); } },
+  doc(cx, cy, s) { rr(cx - 160 * s, cy - 200 * s, 320 * s, 400 * s, 20 * s, '#fff'); x.strokeStyle = COL.picInk; x.lineWidth = 9 * s; x.strokeRect(cx - 160 * s, cy - 200 * s, 320 * s, 400 * s); for (let i = 0; i < 5; i++) rr(cx - 115 * s, cy - 135 * s + i * 62 * s, (i === 2 ? 160 : 230) * s, 20 * s, 10 * s, COL.picInk); },
+  warn(cx, cy, s) { x.fillStyle = COL.danger; x.beginPath(); x.moveTo(cx, cy - 190 * s); x.lineTo(cx + 210 * s, cy + 170 * s); x.lineTo(cx - 210 * s, cy + 170 * s); x.closePath(); x.fill(); txt('!', cx, cy + 60 * s, 240 * s, { w: 900, col: '#fff' }); },
+  phone(cx, cy, s) { rr(cx - 125 * s, cy - 230 * s, 250 * s, 460 * s, 40 * s, COL.picInk); rr(cx - 105 * s, cy - 195 * s, 210 * s, 370 * s, 16 * s, '#fff'); },
+  check(cx, cy, s) { x.strokeStyle = COL.solve; x.lineWidth = 50 * s; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(cx - 160 * s, cy); x.lineTo(cx - 45 * s, cy + 115 * s); x.lineTo(cx + 180 * s, cy - 125 * s); x.stroke(); },
+  question(cx, cy, s) { txt('?', cx, cy + 10 * s, 360 * s, { w: 900, col: COL.picInk }); },
+};
+function drawPic(B, k) {
+  const Y = L.picY, h = H - Y, cx = W / 2, cy = Y + h * .42;   // 아래 380 은 앱 버튼 · 설명이 덮으므로 그림 가운데를 위로
+  x.fillStyle = COL.picBg; x.fillRect(0, Y, W, h);
+  const card = B ? B.card : D.firstCard;
+  if (card && card.scene3d != null && S3D) {                                     // 움직이는 3D 장면(코드로 그림, 매 프레임 t 로 다시 그림)
+    const cv = S3D.render(card.scene3d, k, B ? B.cardDur : 2), r = Math.max(W / cv.width, h / cv.height);
+    x.drawImage(cv, cx - cv.width * r / 2, Y, cv.width * r, cv.height * r);
+  } else if (card && card.title) {                                               // 인트로 타이틀(그림 대신 제목이 박혀 있음)
+    const ls = D.titleCard || wrap(D.title, 110, W - 160, 900), n = ls.length, LH = 138, top = cy - (n - 1) * LH / 2 - 20;
+    rr(cx - 60, top - 150, 120, 12, 6, COL.head);
+    ls.forEach((l, i) => { const a = eo(seg(k, .05 + i * .12, .4 + i * .12)), rs = emLines(l, 112, W - 120, 900)[0] || [];
+      x.save(); x.translate(0, (1 - a) * 40); drawRuns(rs, cx, top + i * LH, fit(plain(l), 112, W - 120, 900), 900, COL.ink, COL.danger, a); x.restore(); });
+    if (card.sub) txt(card.sub, cx, top + n * LH + 30, 44, { w: 700, col: COL.picInk, a: seg(k, .6, .9) });
+  } else if (card && card.src && PICS[card.src] && PICS[card.src].naturalWidth) {      // 그림 · 사진: 칸을 꽉 채움 + 아주 느린 확대
+    const im = PICS[card.src], z = 1 + .04 * clamp(k / Math.max(1, B ? B.end - B.start : 3));
+    const r = Math.max(W / im.naturalWidth, h / im.naturalHeight) * z, iw = im.naturalWidth * r, ih = im.naturalHeight * r;
+    x.save(); x.beginPath(); x.rect(0, Y, W, h); x.clip(); x.drawImage(im, cx - iw / 2, Y + (h - ih) * (card.focusY ?? .3), iw, ih); x.restore();
+  } else if (card && card.big) {                                                 // 큰 숫자(손해 · 기한 · 금액)
+    const a = back(seg(k, 0, .35)), sz = fit(card.big, 220, W - 160, 900);
+    txt(card.label || '', cx, cy - 190, 52, { w: 700, col: COL.picInk });
+    x.save(); x.translate(cx, cy); x.scale(.6 + .4 * a, .6 + .4 * a); txt(card.big, 0, 0, sz, { w: 900, col: B && B.stage === 'solve' ? COL.solve : COL.danger, a: clamp(a * 2) }); x.restore();
+    if (card.sub) txt(card.sub, cx, cy + 180, 42, { w: 400, col: COL.picInk });
+  } else if (card && card.summary) {                                             // 한 줄 정리
+    rr(cx - 150, cy - 290, 300, 72, 36, COL.head); txt(D.summaryLabel || '한 줄 정리', cx, cy - 254, 40, { w: 900, col: COL.headInk });
+    const ls = emLines(D.summary.text, 80, W - 160, 900).slice(0, 3), top = cy - (ls.length - 1) * 55 - 20;
+    ls.forEach((rs, i) => drawRuns(rs, cx, top + i * 110, 80, 900, COL.ink, COL.em, seg(k, .1 + i * .15, .4 + i * .15)));
+    if (D.summary.ask) txt(D.summary.ask, cx, top + ls.length * 110 + 60, 44, { w: 700, col: COL.picInk, a: seg(k, .6, .9) });
+  } else {                                                                       // 코드 그림(자리표시)
+    const s = 1 + .06 * Math.exp(-k * 10), ic = card && ICON[card.icon] ? card.icon : 'question';
+    ICON[ic](cx, cy - 20, s);
+    txt(card && card.label ? card.label : '그림 자리', cx, cy + 300, 38, { w: 400, col: COL.picInk });
+  }
+}
+
+// ───────── 한 시각의 화면 ─────────
+function curBeat(t) { let i = -1; for (let k = 0; k < BEATS.length; k++) if (t >= BEATS[k].start - .05) i = k; return i; }
+function render(t) {
+  t = clamp(t, 0, DUR - 1e-4); const i = curBeat(t), B = i >= 0 ? BEATS[i] : null;
+  x.fillStyle = COL.bg; x.fillRect(0, 0, W, H);
+  watermark();
+  header();
+  // 글 제목(한 줄, 넘치면 줄여서 맞춤)
+  txt(D.title, 540, L.titleY, fit(D.title, 76, 1000, 900), { w: 900 });
+  // 작성 정보 줄: 칸 사이 세로선
+  const meta = (D.meta || []).filter(Boolean), ms = 34, gapW = 64;
+  const mw = meta.reduce((a, m) => a + tw(m, ms, 400), 0) + gapW * Math.max(0, meta.length - 1); let mx = 540 - mw / 2;
+  meta.forEach((m, k) => { txt(m, mx, L.metaY, ms, { w: 400, col: COL.meta, align: 'left' }); mx += tw(m, ms, 400);
+    if (k < meta.length - 1) { x.fillStyle = COL.metaLine; x.fillRect(mx + gapW / 2 - 1.5, L.metaY - 18, 3, 36); mx += gapW; } });
+  x.fillStyle = COL.rule; x.fillRect(40, L.ruleY, 1000, 4);
+
+  // 본문 글: 지금 읽는 구절만, 가운데 정렬. 해결 번호면 위에 큰 숫자
+  if (B) { const a = eo(seg(t, B.start - .05, B.start + .1)), base = B.who === 'other' ? COL.other : COL.ink, n = B.lines.length;
+    const top = L.bodyY - (n - 1) * PH_LH / 2 + (B.num != null ? 36 : 0);
+    if (B.num != null) txt(String(B.num), 540, top - 96, 72, { w: 900, col: COL.solve, a });
+    B.lines.forEach((rs, li) => drawRuns(rs, 540, top + li * PH_LH, PH_SIZE, 900, base, COL.em, a));
+  } else if (D.hookLine) txt(D.hookLine, 540, L.bodyY, 52, { w: 900, a: seg(t, .1, .3) });
+
+  // 그림: 카드가 바뀌는 구절에서만 바뀐다
+  let ci = -1; for (let k = 0; k <= i; k++) if (BEATS[k].card) ci = k;
+  drawPic(ci >= 0 ? BEATS[ci] : null, ci >= 0 ? t - BEATS[ci].start : t);
+  // 그림이 바뀌는 순간 아주 짧은 밝은 번쩍임(장면 전환)
+  if (ci >= 0) { const kk = t - BEATS[ci].start; if (kk >= 0 && kk < .16) { x.fillStyle = `rgba(255,255,255,${(1 - kk / .16) * .5})`; x.fillRect(0, L.picY, W, H - L.picY); } }
+  if (D.ad && D.ad.label) { const lw = tw(D.ad.label, 34, 900) + 36; rr(W - 60 - lw, L.headH + 14, lw, 54, 10, 'rgba(20,22,26,.86)'); txt(D.ad.label, W - 60 - lw / 2, L.headH + 41, 34, { w: 900, col: '#fff' }); }
+}
+
+// ───────── 시각표 ─────────
+function layoutAndTime() {
+  const T = window.TIMING && Array.isArray(window.TIMING.items) ? window.TIMING.items : null;
+  const off = D.readTitle ? 1 : 0;
+  TIMED = !!(T && T.length >= D.beats.length + off);
+  const rate = D.syllablesPerSec || 8.5, gap = D.gap ?? .12;
+  let acc = D.startAt ?? .3;
+  if (D.readTitle && !TIMED) acc += Math.max(1.2, syll(D.title) / rate) + gap;
+  let stage = 'case';
+  BEATS = D.beats.map((b, k) => { let start, end;
+    if (TIMED) { start = T[k + off].start; end = T[k + off].end; } else { start = acc; end = acc + Math.max(D.minSec || 1.0, syll(b.text) / rate); acc = end + gap; }
+    stage = b.stage || stage;
+    return Object.assign({}, b, { stage, start, end, lines: emLines(b.text, PH_SIZE, PH_MAXW, 900).slice(0, 2) }); });
+  // 그림 카드가 화면에 머무는 길이(다음 카드가 나올 때까지) — 3D 장면의 카메라 이동 길이
+  BEATS.forEach((b, k) => { if (!b.card) return; const nx = BEATS.slice(k + 1).find(q => q.card); b.cardDur = (nx ? nx.start : b.end + 1) - b.start; });
+  const last = BEATS[BEATS.length - 1]; DUR = (last ? last.end : 1) + (D.holdEnd ?? 1.5);
+  if (TIMED && window.TIMING.duration) DUR = Math.max(DUR, window.TIMING.duration);
+}
+
+// ───────── 재생기 ─────────
+const sc = document.getElementById('sc'), pp = document.getElementById('pp'), tt = document.getElementById('tt'), note = document.getElementById('note');
+const STAGE = { case: '사건', crisis: '위기', solve: '해결', end: '한 줄' };
+let playing = false, wall = 0, from = 0, AU = null;
+function draw(t) { render(t); sc.value = t; tt.textContent = t.toFixed(2); const i = curBeat(t);
+  note.textContent = `${i >= 0 ? `구절 ${i + 1}/${BEATS.length} (${STAGE[BEATS[i].stage] || BEATS[i].stage}) · ` : '제목 · '}${TIMED ? '낭독 시각에 맞춤' : '낭독 시각 없음 — 읽는 시간(1초 ' + (D.syllablesPerSec || 8.5) + '음절)으로'} · 길이 ${DUR.toFixed(1)}초 · 스페이스 = 재생/정지`; }
+function now() { return AU && !AU.paused ? AU.currentTime : from + (performance.now() - wall) / 1000; }
+function loop() { if (!playing) return; const t = now(); if (t >= DUR) { stop(); draw(DUR - .001); return; } draw(t); requestAnimationFrame(loop); }
+function stop() { playing = false; pp.textContent = '▶ 재생'; if (AU) AU.pause(); }
+function toggle() { if (playing) return stop(); from = +sc.value >= DUR - .05 ? 0 : +sc.value; wall = performance.now(); playing = true; pp.textContent = '■ 정지';
+  if (AU) { AU.currentTime = from; AU.play().catch(() => {}); } loop(); }
+pp.onclick = toggle; sc.oninput = () => { stop(); draw(+sc.value); };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
+
+(async () => {
+  try { await loadScript(dataFile); } catch (e) { note.textContent = e.message; return; }
+  D = window.DATA;
+  COL = Object.assign({ head: '#2b59c3', headInk: '#ffffff', bg: '#ffffff', ink: '#111316', meta: '#6b7079', metaLine: '#c9ccd2', rule: '#dfe2e7',
+    em: '#2b59c3', other: '#c2410c', danger: '#e5484d', solve: '#1f8f55', picBg: '#eef1f5', picInk: '#8a93a3' }, D.colors || {});
+  if (D.timing && okName(D.timing)) { try { await loadScript(D.timing); } catch (e) { console.warn('낭독 시각 파일 없음 → 읽는 시간으로', e.message); } }
+  const allText = [D.brand, D.title, D.meta, D.hookLine, D.summaryLabel || '한 줄 정리', D.summary && D.summary.text, D.summary && D.summary.ask, D.ad && D.ad.label,
+    ...D.beats.map(b => [b.text, b.card && [b.card.label, b.card.big, b.card.sub]])].flat(3).map(plain).join('') + '0123456789?!';
+  try { await Promise.race([Promise.all([400, 700, 900].map(w => document.fonts.load(`${w} 40px "Noto Sans KR"`, allText))), new Promise(r => setTimeout(r, 5000))]); } catch (e) {}
+  const srcs = [...new Set([D.firstCard, ...D.beats.map(b => b.card)].map(cd => cd && cd.src).filter(Boolean))];
+  await Promise.all(srcs.map(s => new Promise(ok => { const im = new Image(); im.onload = im.onerror = () => ok(); im.src = s; PICS[s] = im; })));
+  layoutAndTime();
+  if (D.scene3d) { try { S3D = await (await import(new URL(D.scene3d, location.href).href)).create(); } catch (e) { console.warn('3D 장면을 불러오지 못함 → 그림 칸이 비어 보임', e); } }
+  // 소리: data.audio(낭독 + 배경음 + 효과음을 섞은 파일)가 있으면 그것을, 없으면 낭독 파일을 재생
+  const AUD = D.audio || (TIMED && window.TIMING.audio);
+  if (AUD) { window.AUDIO = AUD; if (!RENDER) { AU = new Audio(AUD); AU.preload = 'auto'; } }
+  window.DURATION = DUR; window.render = render; sc.max = DUR;
+  draw(+(Q.get('t') || 0)); window.READY = true;
+})();
+</script></body></html>

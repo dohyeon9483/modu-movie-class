@@ -21,6 +21,7 @@ description: 영상이나 HTML 시안(render(t) 방식)의 여러 시각을 정�
    - 구간이면 `--from --to --every 0.3`.
    - 컷마다: 화면이 바뀌는 곳(`--scenes`, 영상) · talk-cut 이음매(`--cuts edl.json`) · 자막이 바뀔 때(`--times captions.json`).
    - 세로 쇼츠 · 릴스면 `--guide`(가림 영역 겹침, 플랫폼별 `--guide reels` 등).
+   - 3D(three.js) 시안이 안 그려지거나 멈추면 `--gpu`. 결과는 `--out exports/<프로젝트>/sheets/` 처럼 **폴더**를 줘도 된다(안에 `<이름>_<날짜_시각>.png`).
 3. **찍는다.** `python scripts/stills.py <파일> [시각들] [옵션]`. 결과는 그 파일 폴더의 `sheets/<이름>_<날짜_시각>.png` — 덮어쓰지 않는다(원본이 `raw/` 에 있으면 지금 폴더의 `sheets/`).
 4. **직접 열어 본다.** 시트를 이미지로 읽고 확인한다: 겹침, 잘림, 빈칸, 글꼴 깨짐(□), 자막 · 효과가 얼굴 · 입을 가리는지, 가림 영역에 걸린 글자. 문제를 **표(시각 · 무엇 · 어디)** 로 알린다. 없으면 없다고 말한다. 기계로 먼저 좁히려면 qa-gate 의 `qa_html.py`.
 5. **시트 경로를 알린다**(사람이 열어 볼 수 있게 전체 경로).
@@ -47,7 +48,7 @@ description: 영상이나 HTML 시안(render(t) 방식)의 여러 시각을 정�
 
 | 파일 | 하는 일 | 실행 |
 |---|---|---|
-| `scripts/stills.py` | HTML(render(t)) · 영상 둘 다. 시각 목록 · `--every` · `--from/--to` · `--scenes` · `--cuts` · `--times` · `--guide` | `python scripts/stills.py projects/p/index.html --every 0.3 --from 6 --to 9 --guide` |
+| `scripts/stills.py` | HTML(render(t)) · 영상 둘 다. 시각 목록 · `--every` · `--from/--to` · `--scenes` · `--cuts` · `--times` · `--guide` · `--gpu` · `--out 파일|폴더` | `python scripts/stills.py projects/p/index.html --every 0.3 --from 6 --to 9 --guide` |
 
 함께 쓰는 공용 코드(`_shared/`): `shoot.py`(HTML 장면을 로컬 주소로 띄워 찍기 — html-render · qa-gate 도 씀) · `safezones.py`(가림 영역) · `scenes.py`(화면이 바뀌는 시점) · `ff.py`(ffmpeg 찾기).
 HTML 장면이 다른 폴더의 파일(`../../raw/…`)을 읽으면, 작업 폴더(raw · projects 가 있는 폴더)를 자동으로 찾아 띄운다. 다르면 `--root <폴더>`.

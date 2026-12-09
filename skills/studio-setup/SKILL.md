@@ -44,7 +44,7 @@ description: 쇼츠 · 릴스 작업 폴더를 준비한다. raw · assets · pr
 
 | 파일 | 하는 일 |
 |---|---|
-| `scripts/setup_check.py` | 폴더 만들기 + 점검 표(폴더 · 작업 규칙 · python · ffmpeg · ffprobe · node · 선택 도구 playwright · faster-whisper · API 키 있음/없음). 설치는 하지 않는다. 필수 도구가 빠지면 끝 코드 1 |
+| `scripts/setup_check.py` | 폴더 만들기 + 점검 표(폴더 · 작업 규칙 · python · ffmpeg · ffprobe · node · 선택 도구 playwright · faster-whisper · yt-dlp · API 키 있음/없음). 설치는 하지 않는다. 필수 도구가 빠지면 끝 코드 1 |
 | `templates/CLAUDE.md` | 작업 규칙 견본: 스토리보드 먼저 · 돈 드는 호출은 모델 · 건수 · 예상 비용 먼저 묻기 · mp4 렌더는 확정 뒤 · 확인은 편집실 · 정지 화면으로 · 고치기 전 판 남기기 · raw 원본 고치지 않기 · 작업 폴더 밖 건드리지 않기 · 키는 환경 변수로, 출력하지 않기 + 코멘트대로 고칠 때 · 보고할 때 |
 
 실행 예

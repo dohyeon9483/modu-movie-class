@@ -16,6 +16,14 @@ import json
 import sys
 from pathlib import Path
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 try:  # Windows 콘솔에서 한글이 깨지지 않게
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:

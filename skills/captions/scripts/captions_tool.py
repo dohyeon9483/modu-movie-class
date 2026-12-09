@@ -19,6 +19,14 @@ import re
 import sys
 from pathlib import Path
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 
 def fmt(t):
     m, s = divmod(max(0.0, t), 60)

@@ -37,10 +37,19 @@ spec 최상위 옵션
                       "elearn" = 이러닝(밝은 바탕·파랑+네이비·G마켓 산스 제목·본고딕 말자막)
   sfx_lib           : true 면 효과마다 어울리는 소리(_shared/sfx.py)를 자동으로 붙인다
 """
+import sys
 import json, os, subprocess, sys, time
 from pathlib import Path
 import av, cv2, numpy as np
 from playwright.sync_api import sync_playwright
+
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))

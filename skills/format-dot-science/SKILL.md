@@ -85,7 +85,7 @@ HTML 을 더블클릭해 `file://` 로 열면 3D 부분이 안 뜰 수 있다. �
 - 갈무리(Galmuri): https://github.com/quiple/galmuri
 - 둥근모꼴(NeoDunggeunmo): https://github.com/neodgm/neodgm
 
-받기 전에 그 페이지에서 이용 조건(영상에 넣어도 되는지, 표기 의무)을 확인하고 `assets/sources.md` 에 적는다.
+받기 전에 그 페이지에서 이용 조건(영상에 넣어도 되는지, 표기 의무)을 확인하고 `assets/출처.md` 에 적는다.
 
 ## 들어 있는 파일
 

@@ -30,12 +30,71 @@ import threading
 from pathlib import Path
 from urllib.parse import quote
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 ROOT = Path(__file__).resolve().parent.parent      # skills 폴더
 
 
 class _Quiet(http.server.SimpleHTTPRequestHandler):
+    """조용한 로컬 서버 + 구간 요청(Range) 처리 — 시안 속 <video> 를 아무 시각으로 감아 찍을 수 있게."""
     def log_message(self, *a):
         pass
+
+    def send_head(self):
+        rng = self.headers.get("Range")
+        path = self.translate_path(self.path)
+        if not rng or not rng.startswith("bytes=") or not Path(path).is_file():
+            return super().send_head()
+        size = Path(path).stat().st_size
+        a, _, b = rng[6:].split(",")[0].strip().partition("-")
+        try:
+            if a:
+                start, end = int(a), (int(b) if b else size - 1)
+            else:
+                start, end = max(0, size - int(b)), size - 1
+        except ValueError:
+            return super().send_head()
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return None
+        f = open(path, "rb")
+        f.seek(start)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        return _Slice(f, end - start + 1)
+
+    def end_headers(self):
+        self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+
+class _Slice:
+    """파일의 한 구간만 읽히게 감싼 것(copyfile 이 read 를 부른다)."""
+    def __init__(self, f, n):
+        self.f, self.n = f, n
+
+    def read(self, k=-1):
+        if self.n <= 0:
+            return b""
+        k = self.n if k is None or k < 0 else min(k, self.n)
+        d = self.f.read(k)
+        self.n -= len(d)
+        return d
+
+    def close(self):
+        self.f.close()
 
 
 def work_root(page: Path):

@@ -18,6 +18,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
 try:  # Windows 콘솔에서 한글이 깨지지 않게
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
@@ -133,6 +141,8 @@ def main():
         ("faster_whisper", "faster-whisper(파이썬)", "말을 낱말 시각이 붙은 글자로 받아쓰기"),
     ]:
         tools.append([label, what, "다음 차시부터", "있음" if has_module(mod) else "없음"])
+    tools.append(["yt-dlp(파이썬)", "분석할 레퍼런스 영상 · 자막 받기(reference-frames 의 fetch_ref.py)", "레퍼런스 분석 때",
+                  "있음" if has_module("yt_dlp") else "없음"])
     print("## 도구\n\n" + table(tools, ["도구", "하는 일", "필요", "상태"]) + "\n")
 
     # 4) API 키 — 값은 절대 출력하지 않는다

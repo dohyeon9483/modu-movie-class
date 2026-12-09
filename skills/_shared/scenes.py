@@ -9,9 +9,18 @@
 스크롤 중에 동그라미가 제자리에 남으면 엉뚱한 것을 가리킨다.
 fx.py 가 같은 함수로 자동 가드를 건다. 여기서는 효과를 짤 때 시점을 눈으로 확인하는 데 쓴다.
 """
+import sys
 import argparse
 import av
 import numpy as np
+
+# 윈도 콘솔(cp949)에서 -h · 한글 출력이 깨지지 않게
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 
 
 def cuts(video, thresh=6.0, step=6, roi=None):

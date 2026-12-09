@@ -30,7 +30,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 
 > studio-setup 스킬로 작업 폴더를 준비하고, 필요한 도구가 있는지 점검해 줘. 설치가 필요하면 무엇을 설치할지 먼저 알려 줘.
 
-필요한 것: Python 3.10 이상, ffmpeg, (HTML 을 찍거나 렌더할 때) Playwright · Chromium, (three.js 템플릿) 웹 브라우저. 설치는 Claude 에게 맡기면 됩니다.
+필요한 것: Python 3.10 이상, ffmpeg, (HTML 을 찍거나 렌더할 때) Playwright · Chromium, (three.js 템플릿) 웹 브라우저, (레퍼런스 영상을 받을 때) yt-dlp. 설치는 Claude 에게 맡기면 됩니다.
 
 ## 스킬 목록
 
@@ -39,7 +39,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 | 스킬 | 하는 일 |
 |---|---|
 | `studio-setup` | 작업 폴더(raw · assets · projects · exports)와 작업 규칙 파일(CLAUDE.md) 준비, 필요한 도구 점검 |
-| `studio` | **편집실** — 재생바 · 0.1초 이동 · 시각별 코멘트(`comments.json`). «코멘트대로 고쳐 줘»로 고치기 |
+| `studio` | **편집실** — 프로젝트 격자 · 재생바 · 0.1초 이동 · 시각 · 구간별 코멘트(`comments.json`) · 앞 판과 나란히 비교 · 쇼츠 앱 가림 영역 · «확정» 버튼(`status.json`). «코멘트대로 고쳐 줘»로 고치기 |
 | `storyboard` | 만들기 전에 장면표와 HTML 스토리보드로 흐름 확인 |
 | `talk-cut` | 말하는 영상 컷 편집 — 받아쓰기 → 컷 목록 표 → 판단 → 자르기 → 다시 받아써서 잘린 말 확인 |
 | `captions` | 하단 자막 · 번역 자막 · SRT/VTT 내보내기, 쇼츠 가림 영역 확인 |
@@ -56,7 +56,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 | `gemini-media` | Google Gemini API 로 이미지 · 음성 · 영상 생성. 기본은 견적만, 승인하면 호출. 비용 기록 |
 | `fact-sheet` | 숫자 · 인용의 사실 확인표(출처 · 시점 · 이용 조건). 화면에는 표에 있는 것만 |
 | `viral-analysis` | 잘 된 쇼츠 · 릴스를 다섯 가지 눈(숫자 · 대본 순서 · 속도 · 화면 장치 · 반응)으로 분석 |
-| `reference-frames` | 내 영상 · 내려받은 레퍼런스에서 장면을 뽑아 한 장으로(분석용 · 표절 금지) |
+| `reference-frames` | 레퍼런스 영상 받기(`fetch_ref.py` → `assets/ref-NN/` 에 영상 · 자막 · 숫자 틀) + 내 영상 · 레퍼런스에서 장면을 뽑아 한 장으로(분석용 · 표절 금지) |
 
 ### 형식 템플릿 — 데이터와 문장만 바꾸면 되는 빈 틀
 
@@ -70,6 +70,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 | `format-whatif-3d` | three.js 3D 도시 «만약 ○○라면?» |
 | `format-dot-science` | 도트 + 투명 3D 과학 원리 설명 |
 | `format-miniature` | 생성 API 로 만든 장면을 이어 붙이고 자막 · 라벨을 얹는 미니어처 쇼츠 |
+| `format-solve-note` | «해결 노트» — 곤란한 사연을 사건 → 위기 → 해결(번호) → 한 줄 정리로 낭독하는 게시물형 쇼츠(낭독은 Typecast API, 유료 · 호출 전 견적) |
 
 ### 더 쓸 만한 것
 
@@ -87,6 +88,7 @@ git clone https://github.com/dohyeon9483/modu-movie-class
 이 스킬로 만든 결과물에 쓰는 사진 · 음악 · 영상 · 글꼴 · 데이터의 권리는 사용자가 직접 확인해야 합니다. 스킬과 문서에 적힌 이용 조건은 작성 시점의 정보이며, 쓰기 전에 원본 출처에서 다시 확인하세요.
 
 - 이 저장소에는 음원 · 효과음 · 글꼴 · 사진 · 영상 · AI 모델 파일을 넣지 않았습니다.
+- `reference-frames` 의 `fetch_ref.py` 로 받은 레퍼런스는 분석용입니다. `assets/ref-NN/` 안에서 분석에만 쓰고, 내 영상의 재료로 쓰거나 재배포하지 않습니다. 가져오는 것은 구조 · 장치 · 속도뿐입니다(표절 금지). 로그인 · 유료 · 비공개 영상은 받지 않습니다.
 - 글꼴은 웹 주소(CDN)에서 불러옵니다. 각 글꼴의 이용 조건은 배포처에서 확인하세요.
 - `person-behind-text` 가 쓰는 인물 분리 모델은 직접 받아야 하며, 모델마다 라이선스가 다릅니다(예: GPL-3.0). 쓰기 전에 확인하세요.
 - 플랫폼 규격(길이 · 가림 영역 등)과 API 모델 · 가격은 자주 바뀝니다. 파일에 적힌 값은 작성 시점의 대략값이니, 쓰는 날 공식 도움말 · 문서에서 다시 확인하세요.
